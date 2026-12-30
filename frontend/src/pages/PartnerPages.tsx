@@ -364,7 +364,7 @@ export function PartnerProfilePage() {
       return;
     }
     try {
-      await updateProfileRpc({ fullName: partnerName.trim(), phone: '', language: lang });
+      await updateProfileRpc({ fullName: partnerName.trim(), language: lang });
       setProfileMsg(isSupabaseConfigured ? 'Partner profile saved.' : 'Partner profile updated (Simulated).');
     } catch (err) {
       setProfileErr(err instanceof Error ? err.message : 'Unable to save partner profile.');

@@ -64,6 +64,7 @@ export function SupplierLayout() {
   const authText = MODULE_TEXT[getModuleLang(lang)].auth;
 
   const [available, setAvailable] = useState(true);
+  const [availErr, setAvailErr] = useState('');
   const [providerId, setProviderId] = useState<string | null>(null);
   const [stationName, setStationName] = useState('DEMO Fuel Point (not real)');
   const [radiusM, setRadiusM] = useState('10000');
@@ -71,7 +72,9 @@ export function SupplierLayout() {
 
   useEffect(() => {
     if (!isSupabaseConfigured) return;
-    void fetchMyProviderIdRpc().then((pid) => setProviderId(pid));
+    void fetchMyProviderIdRpc()
+      .then((pid) => setProviderId(pid))
+      .catch(() => setProviderId(null));
     void fetchProviderAssignedRequestsRpc()
       .then((rows) => {
         setRequests(
@@ -90,8 +93,8 @@ export function SupplierLayout() {
           }))
         );
       })
-      .catch(() => {
-        // leave empty if unauthenticated/error
+      .catch((err) => {
+        setAvailErr(err instanceof Error ? err.message : 'Unable to load supplier requests.');
       });
   }, []);
 
@@ -117,10 +120,16 @@ export function SupplierLayout() {
           </div>
           <div className="flex items-center gap-2">
             <button
-              onClick={() => {
+              onClick={async () => {
+                setAvailErr('');
                 const next = !available;
                 setAvailable(next);
-                void setAvailabilityRpc(next);
+                try {
+                  await setAvailabilityRpc(next);
+                } catch (err) {
+                  setAvailable(!next);
+                  setAvailErr(err instanceof Error ? err.message : 'Failed to update availability.');
+                }
               }}
               className={`px-3 py-1 rounded-lg text-xs font-semibold border flex items-center gap-1.5 ${
                 available
@@ -140,6 +149,11 @@ export function SupplierLayout() {
             </button>
           </div>
         </div>
+        {availErr && (
+          <div className="px-4 py-2 rounded-xl bg-rose-500/15 border border-rose-400/30 text-xs text-rose-200">
+            {availErr}
+          </div>
+        )}
 
         <nav aria-label="Supplier navigation" className="inline-flex p-1 rounded-2xl fr-glass gap-1 overflow-x-auto max-w-full">
           {links.map((l) => (
@@ -361,7 +375,11 @@ export function SupplierProfilePage() {
       return;
     }
     try {
-      if (isSupabaseConfigured && providerId) {
+      if (isSupabaseConfigured) {
+        if (!providerId) {
+          setRadiusErr('Provider record not found for this account.');
+          return;
+        }
         await updateProviderProfileRpc(providerId, stationName.trim(), num);
       }
       setRadiusMsg(`Saved ${stationName.trim()} · Radius ${num} m`);

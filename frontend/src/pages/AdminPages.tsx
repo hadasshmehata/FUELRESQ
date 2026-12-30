@@ -35,6 +35,8 @@ interface AdminCtxVal {
   complaints: { id: string; body: string; resolved: boolean }[];
   setComplaints: React.Dispatch<React.SetStateAction<{ id: string; body: string; resolved: boolean }[]>>;
   payments: { payment_id: string; request_id: string; method: string; status: string; tx_ref: string; amount_paise: number; created_at: string }[];
+  paymentsLoading: boolean;
+  paymentsErr: string;
   auditEntries: string[];
   appendAudit: (e: string) => void;
 }
@@ -89,6 +91,8 @@ export function AdminLayout() {
   const [payments, setPayments] = useState<
     { payment_id: string; request_id: string; method: string; status: string; tx_ref: string; amount_paise: number; created_at: string }[]
   >([]);
+  const [paymentsLoading, setPaymentsLoading] = useState(false);
+  const [paymentsErr, setPaymentsErr] = useState('');
   const [auditEntries, setAuditEntries] = useState(
     isSupabaseConfigured
       ? []
@@ -140,9 +144,12 @@ export function AdminLayout() {
         )
       )
       .catch(() => {});
+    setPaymentsLoading(true);
+    setPaymentsErr('');
     void adminListPaymentsRpc()
       .then((rows) => setPayments(rows))
-      .catch(() => {});
+      .catch((err) => setPaymentsErr(err instanceof Error ? err.message : 'Unable to load payments.'))
+      .finally(() => setPaymentsLoading(false));
   }, [session]);
 
   if (!session || session.role !== 'admin') {
@@ -177,6 +184,8 @@ export function AdminLayout() {
         complaints,
         setComplaints,
         payments,
+        paymentsLoading,
+        paymentsErr,
         auditEntries,
         appendAudit,
       }}
@@ -221,7 +230,7 @@ export function AdminLayout() {
 }
 
 export function AdminOverviewPage() {
-  const { suppliers, requests, payments, auditEntries } = useAdmin();
+  const { suppliers, requests, payments, paymentsLoading, paymentsErr, auditEntries } = useAdmin();
   const [chartFilter, setChartFilter] = useState<'all' | 'fuel' | 'roadside'>('all');
   const maxVal = 60;
 
@@ -305,7 +314,11 @@ export function AdminOverviewPage() {
           <h2 className="text-sm font-bold text-white">Simulated Payments & COD Monitoring</h2>
           <DemoBadge label="SIMULATED LEDGER" />
         </div>
-        {payments.length === 0 ? (
+        {paymentsLoading ? (
+          <p className="text-xs text-cyan-300">Loading payment records...</p>
+        ) : paymentsErr ? (
+          <p className="text-xs text-rose-400">{paymentsErr}</p>
+        ) : payments.length === 0 ? (
           <p className="text-xs text-slate-400">No simulated payments recorded yet in this environment.</p>
         ) : (
           <div className="space-y-2">

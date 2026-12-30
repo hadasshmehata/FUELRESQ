@@ -40,6 +40,7 @@ interface AppContextValue {
   logoutRole: (role: PortalRole) => void;
   vehicles: VehicleItem[];
   setVehicles: React.Dispatch<React.SetStateAction<VehicleItem[]>>;
+  vehiclesErr: string;
   selectedVehicle: string;
   setSelectedVehicle: (id: string) => void;
   submittedRequest: ActiveRequest | null;
@@ -80,8 +81,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   };
   const [showIntro, setShowIntro] = useState(true);
   const [sessions, setSessions] = useState<Partial<Record<PortalRole, RoleSession>>>(loadSessions);
-  const [vehicles, setVehicles] = useState<VehicleItem[]>(DEMO_VEHICLES);
-  const [selectedVehicle, setSelectedVehicle] = useState<string>(DEMO_VEHICLES[0].id);
+  const [vehicles, setVehicles] = useState<VehicleItem[]>(isSupabaseConfigured ? [] : DEMO_VEHICLES);
+  const [vehiclesErr, setVehiclesErr] = useState('');
+  const [selectedVehicle, setSelectedVehicle] = useState<string>(isSupabaseConfigured ? '' : DEMO_VEHICLES[0].id);
   const [submittedRequest, setSubmittedRequestState] = useState<ActiveRequest | null>(() => {
     try {
       const raw = sessionStorage.getItem('fr_active_request');
@@ -104,22 +106,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!isSupabaseConfigured || !supabase) return;
     const syncVehicles = () => {
+      setVehiclesErr('');
       void fetchVehiclesRpc()
         .then((rows) => {
-          if (rows.length > 0) {
-            setVehicles(
-              rows.map((r) => ({
-                id: r.id,
-                label: r.registration,
-                kind: r.kind,
-                fuel: r.fuel || 'petrol',
-              }))
-            );
-            const def = rows.find((r) => r.is_default) || rows[0];
-            setSelectedVehicle(def.id);
-          }
+          setVehicles(
+            rows.map((r) => ({
+              id: r.id,
+              label: r.registration,
+              kind: r.kind,
+              fuel: r.fuel || 'petrol',
+            }))
+          );
+          const def = rows.find((r) => r.is_default) || rows[0];
+          setSelectedVehicle(def ? def.id : '');
         })
-        .catch(() => {});
+        .catch((err) => {
+          setVehiclesErr(err instanceof Error ? err.message : 'Unable to load vehicles.');
+        });
     };
     void supabase.auth.getSession().then(({ data }) => {
       const u = data.session?.user;
@@ -191,6 +194,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         logoutRole,
         vehicles,
         setVehicles,
+        vehiclesErr,
         selectedVehicle,
         setSelectedVehicle,
         submittedRequest,

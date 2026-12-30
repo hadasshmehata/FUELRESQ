@@ -116,20 +116,23 @@ export async function cancelServiceRequest(requestId: string): Promise<void> {
 
 export async function updateProfileRpc(params: {
   fullName: string;
-  phone: string;
+  phone?: string;
   language: string;
 }): Promise<void> {
   if (isSupabaseConfigured && supabase) {
     const {
       data: { user },
     } = await supabase.auth.getUser();
-    if (user) {
-      const { error } = await supabase
-        .from('profiles')
-        .update({ full_name: params.fullName, phone: params.phone, language: params.language })
-        .eq('id', user.id);
-      if (error) throw new Error(error.message);
+    if (!user) throw new Error('Sign in required to update profile.');
+    const patch: { full_name: string; language: string; phone?: string } = {
+      full_name: params.fullName,
+      language: params.language,
+    };
+    if (params.phone !== undefined) {
+      patch.phone = params.phone;
     }
+    const { error } = await supabase.from('profiles').update(patch).eq('id', user.id);
+    if (error) throw new Error(error.message);
   }
 }
 

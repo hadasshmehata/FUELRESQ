@@ -243,4 +243,12 @@ describe('FUELRESQ Page-by-Page Router & Module Suite', () => {
     expect(screen.getByText(/FRQ-DEMO-8390/i)).toBeInTheDocument();
     expect(sessionStorage.getItem('fr_selected_request_id')).toBe('FRQ-DEMO-8390');
   });
+
+  it('15. Admin overview renders Simulated Payments & COD Monitoring ledger empty state cleanly', async () => {
+    renderRoute('/admin');
+    fireEvent.click(screen.getByRole('button', { name: /Use DEMO Credentials/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Sign In/i }));
+    expect(await screen.findByText(/Simulated Payments & COD Monitoring/i)).toBeInTheDocument();
+    expect(screen.getByText(/No simulated payments recorded yet/i)).toBeInTheDocument();
+  });
 });

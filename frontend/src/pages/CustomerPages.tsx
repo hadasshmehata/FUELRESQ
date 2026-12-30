@@ -1118,7 +1118,7 @@ export function TrackPage() {
 export function ProfilePage() {
   const navigate = useNavigate();
   const online = useNetworkStatus();
-  const { t, lang, setLang, vehicles, setVehicles, selectedVehicle, setSelectedVehicle, serviceHistory, setSubmittedRequest, addServiceHistory } = useApp();
+  const { t, lang, setLang, vehicles, setVehicles, vehiclesErr, selectedVehicle, setSelectedVehicle, serviceHistory, setSubmittedRequest, addServiceHistory } = useApp();
   const [drafts, setDrafts] = useState(() => getOfflineDrafts());
   const [syncingId, setSyncingId] = useState<string | null>(null);
   const [syncErr, setSyncErr] = useState('');
@@ -1285,6 +1285,10 @@ export function ProfilePage() {
             </button>
           </div>
           <div className="space-y-2.5">
+            {vehiclesErr && <p className="text-xs text-rose-400">{vehiclesErr}</p>}
+            {vehicles.length === 0 && !vehiclesErr && (
+              <p className="text-xs text-slate-400">No vehicles saved yet. Add your first vehicle.</p>
+            )}
             {vehicles.map((v) => (
               <div
                 key={v.id}
