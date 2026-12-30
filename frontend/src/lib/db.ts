@@ -207,10 +207,65 @@ export async function createSimulatedPaymentRpc(
     const row = data as { tx_ref: string; status: string };
     return { txRef: row.tx_ref, status: row.status };
   }
+  if (failSim) {
+    return {
+      txRef: `SIM-${Date.now().toString(36).toUpperCase()}`,
+      status: 'failed',
+    };
+  }
+  if (payMethod === 'cash') {
+    return {
+      txRef: `COD-PENDING-${Date.now().toString(36).toUpperCase()}`,
+      status: 'pending',
+    };
+  }
   return {
     txRef: `SIM-${Date.now().toString(36).toUpperCase()}`,
-    status: failSim ? 'failed' : 'succeeded',
+    status: 'succeeded',
   };
+}
+
+export async function confirmCodPaymentRpc(rid: string): Promise<{ txRef: string; status: string; confirmedAt: string }> {
+  if (isSupabaseConfigured && supabase && !rid.startsWith('FRQ-DEMO-')) {
+    const { data, error } = await supabase.rpc('confirm_cod_payment', { rid }).single();
+    if (error) throw new Error(error.message);
+    const row = data as { tx_ref: string; status: string; confirmed_at: string };
+    return { txRef: row.tx_ref, status: row.status, confirmedAt: row.confirmed_at };
+  }
+  return {
+    txRef: `COD-PAID-${Date.now().toString(36).toUpperCase()}`,
+    status: 'paid',
+    confirmedAt: new Date().toISOString(),
+  };
+}
+
+export async function createJourneyShareRpc(rid?: string): Promise<{ id: string; token: string } | null> {
+  if (isSupabaseConfigured && supabase) {
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) return null;
+    const token = crypto.randomUUID().replace(/-/g, '') + crypto.randomUUID().replace(/-/g, '').slice(0, 8);
+    const { data, error } = await supabase
+      .from('journey_shares')
+      .insert({
+        customer_id: user.id,
+        request_id: rid && !rid.startsWith('FRQ-DEMO-') ? rid : null,
+        token,
+      })
+      .select('id, token')
+      .single();
+    if (error) throw new Error(error.message);
+    return data as { id: string; token: string };
+  }
+  return null;
+}
+
+export async function revokeJourneyShareRpc(shareId: string): Promise<void> {
+  if (isSupabaseConfigured && supabase && !shareId.startsWith('local-')) {
+    const { error } = await supabase.rpc('revoke_journey_share', { share_id: shareId });
+    if (error) throw new Error(error.message);
+  }
 }
 
 export async function requestAccountDeletionRpc(): Promise<void> {

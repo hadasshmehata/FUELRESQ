@@ -648,6 +648,7 @@ export function TrackPage() {
   const [reviewOpen, setReviewOpen] = useState(false);
   const [payOpen, setPayOpen] = useState(false);
   const [paidTx, setPaidTx] = useState<string | null>(null);
+  const [paidStatus, setPaidStatus] = useState<string | null>(null);
   const [submittedReview, setSubmittedReview] = useState<string | null>(null);
 
   return (
@@ -739,8 +740,14 @@ export function TrackPage() {
               </button>
             )}
             {paidTx && (
-              <span className="px-3 py-2 rounded-xl bg-emerald-500/15 border border-emerald-400/30 text-xs font-mono text-emerald-200">
-                Paid (Sim): {paidTx}
+              <span
+                className={`px-3 py-2 rounded-xl border text-xs font-mono ${
+                  paidStatus === 'pending'
+                    ? 'bg-amber-500/15 border-amber-400/30 text-amber-200'
+                    : 'bg-emerald-500/15 border-emerald-400/30 text-emerald-200'
+                }`}
+              >
+                {paidStatus === 'pending' ? `COD Pending: ${paidTx}` : `Paid (Sim): ${paidTx}`}
               </span>
             )}
             {!cancelled && statusIdx < STATUS_STEPS.length - 1 && (
@@ -793,9 +800,16 @@ export function TrackPage() {
         open={payOpen}
         requestId={submittedRequest?.id || 'FRQ-DEMO-8421'}
         amountInr={525}
-        method="upi"
+        method={
+          submittedRequest?.paymentMethod === 'card' || submittedRequest?.paymentMethod === 'cash'
+            ? submittedRequest.paymentMethod
+            : 'upi'
+        }
         onClose={() => setPayOpen(false)}
-        onSuccess={(ref) => setPaidTx(ref)}
+        onSuccess={(ref, status) => {
+          setPaidTx(ref);
+          setPaidStatus(status);
+        }}
       />
     </PageShell>
   );
@@ -813,24 +827,33 @@ export function ProfilePage() {
   const [profileSaved, setProfileSaved] = useState(false);
 
   const [vehicleModalOpen, setVehicleModalOpen] = useState(false);
+  const [editingVehicleId, setEditingVehicleId] = useState<string | null>(null);
   const [newReg, setNewReg] = useState('');
   const [newKind, setNewKind] = useState('Car · Petrol');
   const [vehicleErr, setVehicleErr] = useState('');
 
-  const handleAddVehicle = () => {
+  const handleSaveVehicle = () => {
     const trimmed = newReg.trim().toUpperCase();
     if (trimmed.length < 2 || trimmed.length > 32) {
       setVehicleErr('Registration must be between 2 and 32 characters (FR-05).');
       return;
     }
-    const created = {
-      id: `v-${Date.now()}`,
-      label: trimmed,
-      kind: newKind,
-      fuel: newKind.toLowerCase().includes('diesel') ? 'diesel' : 'petrol',
-    };
-    setVehicles((prev) => [...prev, created]);
-    setSelectedVehicle(created.id);
+    const fuel = newKind.toLowerCase().includes('diesel') ? 'diesel' : 'petrol';
+    if (editingVehicleId) {
+      setVehicles((prev) =>
+        prev.map((item) => (item.id === editingVehicleId ? { ...item, label: trimmed, kind: newKind, fuel } : item))
+      );
+    } else {
+      const created = {
+        id: `v-${Date.now()}`,
+        label: trimmed,
+        kind: newKind,
+        fuel,
+      };
+      setVehicles((prev) => [...prev, created]);
+      setSelectedVehicle(created.id);
+    }
+    setEditingVehicleId(null);
     setNewReg('');
     setVehicleErr('');
     setVehicleModalOpen(false);
@@ -918,30 +941,59 @@ export function ProfilePage() {
             {vehicles.map((v) => (
               <div
                 key={v.id}
-                className="p-3.5 rounded-xl bg-white/[0.03] border border-white/10 flex items-center justify-between"
+                className="p-3.5 rounded-xl bg-white/[0.03] border border-white/10 flex items-center justify-between gap-2"
               >
                 <div className="flex items-center gap-2.5">
                   <Car className="w-4 h-4 text-cyan-300" />
                   <div>
-                    <p className="text-sm font-semibold text-white">{v.label}</p>
+                    <p className="text-sm font-semibold text-white">
+                      {v.label}{' '}
+                      {selectedVehicle === v.id && (
+                        <span className="ml-1.5 px-2 py-0.5 rounded-full bg-cyan-400/20 text-[10px] font-semibold text-cyan-200">
+                          Default
+                        </span>
+                      )}
+                    </p>
                     <p className="text-xs text-slate-400">{v.kind}</p>
                   </div>
                 </div>
-                {vehicles.length > 1 && (
+                <div className="flex items-center gap-1.5">
+                  {selectedVehicle !== v.id && (
+                    <button
+                      onClick={() => setSelectedVehicle(v.id)}
+                      className="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-cyan-400/15 border border-white/10 text-[11px] text-cyan-200"
+                    >
+                      Set Default
+                    </button>
+                  )}
                   <button
-                    aria-label={`Remove ${v.label}`}
                     onClick={() => {
-                      setVehicles((prev) => prev.filter((item) => item.id !== v.id));
-                      if (selectedVehicle === v.id) {
-                        const fallback = vehicles.find((item) => item.id !== v.id);
-                        if (fallback) setSelectedVehicle(fallback.id);
-                      }
+                      setEditingVehicleId(v.id);
+                      setNewReg(v.label);
+                      setNewKind(v.kind);
+                      setVehicleErr('');
+                      setVehicleModalOpen(true);
                     }}
-                    className="p-2 rounded-lg bg-white/5 hover:bg-rose-500/20 text-slate-400 hover:text-rose-300"
+                    className="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] text-slate-200"
                   >
-                    <Trash2 className="w-4 h-4" />
+                    Edit
                   </button>
-                )}
+                  {vehicles.length > 1 && (
+                    <button
+                      aria-label={`Remove ${v.label}`}
+                      onClick={() => {
+                        setVehicles((prev) => prev.filter((item) => item.id !== v.id));
+                        if (selectedVehicle === v.id) {
+                          const fallback = vehicles.find((item) => item.id !== v.id);
+                          if (fallback) setSelectedVehicle(fallback.id);
+                        }
+                      }}
+                      className="p-2 rounded-lg bg-white/5 hover:bg-rose-500/20 text-slate-400 hover:text-rose-300"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
               </div>
             ))}
           </div>
@@ -1019,9 +1071,10 @@ export function ProfilePage() {
 
       <ActionModal
         open={vehicleModalOpen}
-        title="Add Vehicle"
+        title={editingVehicleId ? 'Edit Vehicle' : 'Add Vehicle'}
         onClose={() => {
           setVehicleModalOpen(false);
+          setEditingVehicleId(null);
           setVehicleErr('');
         }}
       >
@@ -1050,7 +1103,7 @@ export function ProfilePage() {
           </div>
           {vehicleErr && <p className="text-xs text-rose-400">{vehicleErr}</p>}
           <button
-            onClick={handleAddVehicle}
+            onClick={handleSaveVehicle}
             className="w-full py-2.5 rounded-xl fr-cta-gradient text-xs font-semibold text-white"
           >
             Save Vehicle

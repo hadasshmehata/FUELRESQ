@@ -130,3 +130,11 @@ def test_pricing_quote():
     assert q.status_code == 200
     assert q.json()["price_source"] == "simulated_estimate"
     assert q.json()["total_inr"] > 0
+
+
+def test_production_fail_closed(monkeypatch):
+    _RATE_BUCKETS.clear()
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.delenv("SUPABASE_JWT_SECRET", raising=False)
+    r = client.post("/api/ai/support", json={"message": "hello", "language": "en"})
+    assert r.status_code == 503

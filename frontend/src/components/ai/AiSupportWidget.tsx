@@ -35,11 +35,13 @@ export function AiSupportWidget() {
     setMessages((prev) => [...prev, { id: Date.now() + 1, role: 'ai', text: res.reply }]);
   };
 
+  const voiceLocale = lang === 'te' ? 'te-IN' : lang === 'hi' ? 'hi-IN' : 'en-IN';
+
   const speakLast = () => {
     const lastAi = [...messages].reverse().find((m) => m.role === 'ai');
     if (lastAi && typeof window !== 'undefined' && 'speechSynthesis' in window) {
       const utter = new SpeechSynthesisUtterance(lastAi.text);
-      utter.lang = lang === 'hi' ? 'hi-IN' : 'en-IN';
+      utter.lang = voiceLocale;
       window.speechSynthesis.speak(utter);
     }
   };
@@ -55,7 +57,7 @@ export function AiSupportWidget() {
       return;
     }
     const rec = new Rec();
-    rec.lang = lang === 'hi' ? 'hi-IN' : 'en-IN';
+    rec.lang = voiceLocale;
     rec.onresult = (e) => {
       const transcript = e.results?.[0]?.[0]?.transcript;
       if (transcript) void send(transcript);

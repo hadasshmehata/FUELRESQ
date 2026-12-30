@@ -7,7 +7,7 @@ import { GlassCard, DemoBadge } from '../components/ui/GlassCard';
 import { AnimatedNumber, FadeSlide } from '../components/ui/MotionPrimitives';
 import { useApp } from '../context/AppContext';
 import { getModuleLang, MODULE_TEXT } from '../i18n/moduleTranslations';
-import { setAvailabilityRpc, acceptRequestRpc } from '../lib/db';
+import { setAvailabilityRpc, acceptRequestRpc, confirmCodPaymentRpc } from '../lib/db';
 
 interface IncomingReq {
   id: string;
@@ -16,12 +16,15 @@ interface IncomingReq {
   distanceKm: number;
   status: 'submitted' | 'accepted' | 'rejected' | 'completed';
   assignee: string;
+  paymentMethod?: 'upi' | 'card' | 'cash';
+  codConfirmed?: boolean;
+  codTxRef?: string;
 }
 
 const INITIAL_REQUESTS: IncomingReq[] = [
-  { id: 'FRQ-DEMO-8421', service: 'petrol', litres: 5, distanceKm: 1.4, status: 'submitted', assignee: 'delivery@demo.test' },
-  { id: 'FRQ-DEMO-8429', service: 'diesel', litres: 10, distanceKm: 3.2, status: 'submitted', assignee: 'delivery@demo.test' },
-  { id: 'FRQ-DEMO-8410', service: 'petrol', litres: 5, distanceKm: 2.0, status: 'completed', assignee: 'delivery@demo.test' },
+  { id: 'FRQ-DEMO-8421', service: 'petrol', litres: 5, distanceKm: 1.4, status: 'submitted', assignee: 'delivery@demo.test', paymentMethod: 'cash' },
+  { id: 'FRQ-DEMO-8429', service: 'diesel', litres: 10, distanceKm: 3.2, status: 'submitted', assignee: 'delivery@demo.test', paymentMethod: 'upi' },
+  { id: 'FRQ-DEMO-8410', service: 'petrol', litres: 5, distanceKm: 2.0, status: 'completed', assignee: 'delivery@demo.test', paymentMethod: 'cash' },
   { id: 'FRQ-DEMO-8398', service: 'diesel', litres: 10, distanceKm: 4.5, status: 'rejected', assignee: 'delivery2@demo.test' },
 ];
 
@@ -126,7 +129,18 @@ export function SupplierQueuePage() {
   const { lang } = useApp();
   const t = MODULE_TEXT[getModuleLang(lang)].supplier;
   const { requests, setRequests, stationName } = useSupplier();
-  const activeQueue = requests.filter((r) => r.status === 'submitted' || r.status === 'accepted');
+  const activeQueue = requests.filter((r) => r.status === 'submitted' || r.status === 'accepted' || (r.status === 'completed' && r.paymentMethod === 'cash' && !r.codConfirmed));
+
+  const confirmCod = async (id: string) => {
+    try {
+      const res = await confirmCodPaymentRpc(id);
+      setRequests((prev) =>
+        prev.map((r) => (r.id === id ? { ...r, codConfirmed: true, codTxRef: res.txRef } : r))
+      );
+    } catch {
+      // preserve state on RPC error
+    }
+  };
 
   const updateReq = async (id: string, status: IncomingReq['status']) => {
     try {
@@ -218,14 +232,21 @@ export function SupplierQueuePage() {
                         {t.reject}
                       </button>
                     </>
-                  ) : (
+                  ) : req.status === 'accepted' ? (
                     <button
                       onClick={() => updateReq(req.id, 'completed')}
                       className="px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/30 text-xs text-emerald-200"
                     >
                       Assigned: {req.assignee} · Complete
                     </button>
-                  )}
+                  ) : req.paymentMethod === 'cash' && !req.codConfirmed ? (
+                    <button
+                      onClick={() => void confirmCod(req.id)}
+                      className="px-3.5 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-xs font-semibold text-amber-200"
+                    >
+                      Confirm COD Receipt
+                    </button>
+                  ) : null}
                 </div>
               </div>
             ))}

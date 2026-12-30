@@ -64,9 +64,12 @@ def _b64url_decode(segment: str) -> bytes:
 
 
 def verify_supabase_jwt(authorization: str | None = Header(default=None)) -> dict:
-    """Verify Supabase HS256 JWT when SUPABASE_JWT_SECRET is set; allow demo mode if unset."""
+    """Verify Supabase HS256 JWT; fail closed in production if SUPABASE_JWT_SECRET is missing."""
     secret = os.getenv("SUPABASE_JWT_SECRET")
+    app_env = os.getenv("APP_ENV", "development").lower()
     if not secret:
+        if app_env == "production":
+            raise HTTPException(status_code=503, detail="Authentication secret not configured")
         return {"sub": "demo-anonymous", "mode": "prototype"}
 
     if not authorization or not authorization.startswith("Bearer "):
@@ -95,6 +98,12 @@ def verify_supabase_jwt(authorization: str | None = Header(default=None)) -> dic
         raise HTTPException(status_code=401, detail="Invalid token payload") from exc
     if payload.get("exp") and float(payload["exp"]) < time.time():
         raise HTTPException(status_code=401, detail="Token expired")
+    expected_iss = os.getenv("SUPABASE_JWT_ISS")
+    if expected_iss and payload.get("iss") != expected_iss:
+        raise HTTPException(status_code=401, detail="Invalid token issuer")
+    expected_aud = os.getenv("SUPABASE_JWT_AUD")
+    if expected_aud and payload.get("aud") != expected_aud:
+        raise HTTPException(status_code=401, detail="Invalid token audience")
     return payload
 
 

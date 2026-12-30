@@ -160,4 +160,42 @@ describe('FUELRESQ Page-by-Page Router & Module Suite', () => {
       expect(screen.getByText(/All payments \(UPI, Card, Pay on Arrival\) are SIMULATED/i)).toBeInTheDocument()
     );
   });
+
+  it('9. COD payment starts as Payment Pending on TrackPage and Partner confirms COD receipt after completion', async () => {
+    renderRoute('/track');
+    fireEvent.click(screen.getByRole('button', { name: /Simulated Checkout/i }));
+    fireEvent.click(screen.getByRole('button', { name: /^COD$/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Confirm COD Selection/i }));
+    expect(await screen.findByText(/Cash on Delivery — Payment Pending/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Done$/i }));
+    expect(screen.getByText(/COD Pending: COD-PENDING-/i)).toBeInTheDocument();
+
+    cleanup();
+    renderRoute('/partner');
+    fireEvent.click(screen.getByRole('button', { name: /Use DEMO Credentials/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Sign In/i }));
+    await waitFor(() => expect(screen.getByRole('button', { name: /Accept Job/i })).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: /Accept Job/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Advance Status/i }));
+    await screen.findByText(/Status: en_route/i);
+    fireEvent.click(screen.getByRole('button', { name: /Advance Status/i }));
+    await screen.findByText(/Status: arrived/i);
+    fireEvent.click(screen.getByRole('button', { name: /Advance Status/i }));
+    await screen.findByText(/Job Completed \(Simulated\)/i);
+    fireEvent.click(screen.getByRole('button', { name: /Confirm COD Receipt/i }));
+    expect(await screen.findByText(/COD Paid: COD-PAID-/i)).toBeInTheDocument();
+  });
+
+  it('10. Profile vehicle edit and set default work cleanly', () => {
+    renderRoute('/profile');
+    fireEvent.click(screen.getAllByRole('button', { name: /^Edit$/i })[0]);
+    const input = screen.getByPlaceholderText(/e\.g\. TS 09 AB 1234/i);
+    fireEvent.change(input, { target: { value: 'TS 09 XY 9999' } });
+    fireEvent.click(screen.getByRole('button', { name: /Save Vehicle/i }));
+    expect(screen.getByText(/TS 09 XY 9999/i)).toBeInTheDocument();
+
+    const setDefaultButtons = screen.getAllByRole('button', { name: /Set Default/i });
+    fireEvent.click(setDefaultButtons[0]);
+    expect(screen.getByText(/^Default$/i)).toBeInTheDocument();
+  });
 });

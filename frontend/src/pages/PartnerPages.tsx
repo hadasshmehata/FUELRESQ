@@ -7,7 +7,7 @@ import { GlassCard, DemoBadge } from '../components/ui/GlassCard';
 import { AnimatedNumber, FadeSlide } from '../components/ui/MotionPrimitives';
 import { useApp } from '../context/AppContext';
 import { getModuleLang, MODULE_TEXT } from '../i18n/moduleTranslations';
-import { updateRequestStatusRpc } from '../lib/db';
+import { updateRequestStatusRpc, confirmCodPaymentRpc } from '../lib/db';
 
 const PARTNER_STATES = ['accepted', 'en_route', 'arrived', 'completed'] as const;
 
@@ -118,6 +118,7 @@ export function PartnerJobsPage() {
   const { lang } = useApp();
   const t = MODULE_TEXT[getModuleLang(lang)].partner;
   const { jobState, setJobState, step, setStep, setHistory } = usePartner();
+  const [codRef, setCodRef] = useState<string | null>(null);
 
   const advanceStatus = async () => {
     const next = Math.min(PARTNER_STATES.length - 1, step + 1);
@@ -216,9 +217,30 @@ export function PartnerJobsPage() {
                   {t.advance} ({PARTNER_STATES[step + 1].replace('_', ' ')})
                 </motion.button>
               ) : (
-                <span className="px-3.5 py-2 rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-xs font-semibold text-emerald-200">
-                  Job Completed (Simulated)
-                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="px-3.5 py-2 rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-xs font-semibold text-emerald-200">
+                    Job Completed (Simulated)
+                  </span>
+                  {codRef ? (
+                    <span className="px-3 py-2 rounded-xl bg-cyan-500/15 border border-cyan-400/35 text-xs font-mono text-cyan-200">
+                      COD Paid: {codRef}
+                    </span>
+                  ) : (
+                    <button
+                      onClick={async () => {
+                        try {
+                          const res = await confirmCodPaymentRpc('FRQ-DEMO-8421');
+                          setCodRef(res.txRef);
+                        } catch {
+                          // preserve state on error
+                        }
+                      }}
+                      className="px-3.5 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-xs font-semibold text-amber-200"
+                    >
+                      Confirm COD Receipt
+                    </button>
+                  )}
+                </div>
               )}
             </div>
           </>

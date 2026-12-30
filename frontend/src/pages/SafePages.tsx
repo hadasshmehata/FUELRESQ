@@ -22,7 +22,7 @@ import { FadeSlide } from '../components/ui/MotionPrimitives';
 import { ActionModal } from '../components/modals/ActionModal';
 import { useApp } from '../context/AppContext';
 import { getModuleLang, MODULE_TEXT } from '../i18n/moduleTranslations';
-import { triggerSosRpc, submitComplaintRpc } from '../lib/db';
+import { triggerSosRpc, submitComplaintRpc, createJourneyShareRpc, revokeJourneyShareRpc } from '../lib/db';
 
 interface ContactItem {
   id: string;
@@ -388,7 +388,30 @@ export function SafeSharingPage() {
     setSoloWomenMode,
   } = useSafe();
   const [journeyCopied, setJourneyCopied] = useState(false);
-  const [shareToken, setShareToken] = useState(() => crypto.randomUUID());
+  const [shareId, setShareId] = useState<string>('local-share');
+  const [shareToken, setShareToken] = useState<string>(() => crypto.randomUUID());
+
+  const toggleJourneyShare = async () => {
+    if (!journeyShare) {
+      try {
+        const created = await createJourneyShareRpc();
+        if (created) {
+          setShareId(created.id);
+          setShareToken(created.token);
+        }
+      } catch {
+        // fallback to local token if unauthenticated
+      }
+      setJourneyShare(true);
+    } else {
+      try {
+        await revokeJourneyShareRpc(shareId);
+      } catch {
+        // ignore if local
+      }
+      setJourneyShare(false);
+    }
+  };
 
   return (
     <FadeSlide>
@@ -397,7 +420,7 @@ export function SafeSharingPage() {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           {[
             { icon: MapPin, label: s.consentSharing, value: liveShare, toggle: () => setLiveShare(!liveShare) },
-            { icon: Share2, label: s.journeySharing, value: journeyShare, toggle: () => setJourneyShare(!journeyShare) },
+            { icon: Share2, label: s.journeySharing, value: journeyShare, toggle: () => void toggleJourneyShare() },
             { icon: Bell, label: s.autoNotify, value: autoNotify, toggle: () => setAutoNotify(!autoNotify) },
             { icon: Lock, label: s.soloWomen, value: soloWomenMode, toggle: () => setSoloWomenMode(!soloWomenMode) },
           ].map((row) => {
@@ -445,7 +468,21 @@ export function SafeSharingPage() {
                 {journeyCopied ? 'Copied!' : 'Copy Link'}
               </button>
               <button
-                onClick={() => setShareToken(crypto.randomUUID())}
+                onClick={async () => {
+                  try {
+                    await revokeJourneyShareRpc(shareId);
+                    const created = await createJourneyShareRpc();
+                    if (created) {
+                      setShareId(created.id);
+                      setShareToken(created.token);
+                      return;
+                    }
+                  } catch {
+                    // fallback to local token rotation
+                  }
+                  setShareId('local-share');
+                  setShareToken(crypto.randomUUID());
+                }}
                 className="px-3 py-1 rounded-lg bg-rose-500/15 border border-rose-400/30 text-xs font-semibold text-rose-200"
               >
                 Revoke & Rotate
