@@ -1,0 +1,764 @@
+import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { motion } from 'framer-motion';
+import {
+  Fuel,
+  Wrench,
+  Clock,
+  CheckCircle2,
+  Navigation,
+  Car,
+  BatteryCharging,
+  Disc,
+  Truck,
+  MessageSquare,
+  Plus,
+  Trash2,
+  UserCircle2,
+  Star,
+  XCircle,
+} from 'lucide-react';
+import { PageShell } from '../components/layout/PageShell';
+import { DemoBadge, GlassCard, RadioOptionCard } from '../components/ui/GlassCard';
+import { FadeSlide, FR_EASE, SplitMetric } from '../components/ui/MotionPrimitives';
+import { DEMO_PROVIDERS, SUPPORTED_LANGUAGES } from '../data/demoData';
+import { LangCode } from '../i18n/translations';
+import { useApp } from '../context/AppContext';
+import { ActionModal } from '../components/modals/ActionModal';
+import { ChatDrawer } from '../components/modals/ChatDrawer';
+import { ReviewModal } from '../components/modals/ReviewModal';
+import { LeafletMap } from '../components/map/LeafletMap';
+import { submitServiceRequest } from '../lib/db';
+import { saveOfflineDraft, getOfflineDrafts, clearOfflineDraft } from '../lib/offlineQueue';
+import { useNetworkStatus } from '../hooks/useNetworkStatus';
+
+export function FuelAssistPage() {
+  const navigate = useNavigate();
+  const online = useNetworkStatus();
+  const { t, vehicles, selectedVehicle, setSelectedVehicle, setSubmittedRequest, addServiceHistory } = useApp();
+  const [fuelType, setFuelType] = useState<'petrol' | 'diesel'>('petrol');
+  const [litres, setLitres] = useState<number>(5);
+  const [scheduled, setScheduled] = useState(false);
+  const [scheduledAt, setScheduledAt] = useState('');
+  const [scheduleErr, setScheduleErr] = useState('');
+  const [offlineSavedMsg, setOfflineSavedMsg] = useState('');
+  const [coords, setCoords] = useState({ lat: 17.38, lng: 78.48 });
+
+  const activeVehicleObj = vehicles.find((v) => v.id === selectedVehicle) || vehicles[0];
+  const estimatedAmount = fuelType === 'petrol' ? litres * 105 : litres * 94;
+
+  const submitFuel = async () => {
+    setOfflineSavedMsg('');
+    if (scheduled && (!scheduledAt || new Date(scheduledAt).getTime() <= Date.now())) {
+      setScheduleErr('Scheduled time must be in the future (FR-07).');
+      return;
+    }
+    setScheduleErr('');
+
+    if (!online) {
+      saveOfflineDraft({
+        service: fuelType,
+        litres,
+        lat: coords.lat,
+        lng: coords.lng,
+        scheduledFor: scheduled ? scheduledAt : undefined,
+      });
+      setOfflineSavedMsg('Saved Offline — Not Dispatched. Will remain local until connectivity returns.');
+      return;
+    }
+
+    const res = await submitServiceRequest({
+      service: fuelType,
+      litres,
+      lat: coords.lat,
+      lng: coords.lng,
+      providerId: DEMO_PROVIDERS[0].id,
+      scheduledFor: scheduled ? scheduledAt : undefined,
+    });
+    const reqObj = {
+      id: res.id,
+      service: `${fuelType.toUpperCase()} · ${litres} L`,
+      provider: DEMO_PROVIDERS[0].name,
+      vehicle: activeVehicleObj?.label || 'Unassigned',
+      eta: DEMO_PROVIDERS[0].etaMin,
+    };
+    setSubmittedRequest(reqObj);
+    addServiceHistory(reqObj);
+    navigate('/track');
+  };
+
+  return (
+    <PageShell crumbs={[{ label: 'Home', to: '/' }, { label: t.fuelTitle }]}>
+      <FadeSlide className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <GlassCard className="lg:col-span-7 p-6 space-y-5">
+          <div className="flex items-center justify-between">
+            <div>
+              <h1 className="text-xl font-bold text-white">{t.fuelTitle}</h1>
+              <p className="text-xs text-slate-400 mt-0.5">
+                Vehicle: <strong className="text-cyan-300">{activeVehicleObj?.label}</strong> · Real
+                fuel dispatch is disabled.
+              </p>
+            </div>
+            <DemoBadge label="SIMULATED" />
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <RadioOptionCard
+              selected={fuelType === 'petrol'}
+              onSelect={() => setFuelType('petrol')}
+              icon={<Fuel className="w-5 h-5" />}
+              title="Petrol"
+              subtitle="₹105.00 / L (est.)"
+            />
+            <RadioOptionCard
+              selected={fuelType === 'diesel'}
+              onSelect={() => setFuelType('diesel')}
+              icon={<Fuel className="w-5 h-5" />}
+              title="Diesel"
+              subtitle="₹94.00 / L (est.)"
+            />
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-xs font-medium text-slate-300">
+                Quantity (AI Recommends 5 L to reach nearest station)
+              </span>
+              <span className="text-sm font-mono font-semibold text-cyan-300">{litres} L</span>
+            </div>
+            <div className="grid grid-cols-4 gap-2">
+              {[2, 5, 10, 15].map((q) => (
+                <button
+                  key={q}
+                  onClick={() => setLitres(q)}
+                  className={`py-2.5 rounded-xl text-sm font-semibold border transition-all ${
+                    litres === q
+                      ? 'fr-glass-active text-white'
+                      : 'bg-white/[0.03] border-white/10 text-slate-300 hover:border-white/25'
+                  }`}
+                >
+                  {q} L
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <label className="text-xs text-slate-400 block mb-1.5">Select Vehicle</label>
+            <select
+              aria-label="Select vehicle"
+              value={selectedVehicle}
+              onChange={(e) => setSelectedVehicle(e.target.value)}
+              className="w-full px-3.5 py-2.5 rounded-xl bg-[#0C1530] border border-white/10 text-xs text-white"
+            >
+              {vehicles.map((v) => (
+                <option key={v.id} value={v.id}>
+                  {v.label} ({v.kind})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-white/[0.03] border border-white/10 space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <Clock className="w-4 h-4 text-cyan-300" />
+                <div>
+                  <p className="text-xs font-medium text-white">{t.scheduleLabel}</p>
+                  <p className="text-[11px] text-slate-400">FR-07 enforces future timestamps only</p>
+                </div>
+              </div>
+              <button
+                onClick={() => {
+                  setScheduled(!scheduled);
+                  setScheduleErr('');
+                }}
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium border ${
+                  scheduled
+                    ? 'bg-cyan-400/20 border-cyan-400/40 text-cyan-200'
+                    : 'bg-white/5 border-white/10 text-slate-300'
+                }`}
+              >
+                {scheduled ? 'Scheduled' : 'Emergency Now'}
+              </button>
+            </div>
+            {scheduled && (
+              <div>
+                <input
+                  type="datetime-local"
+                  value={scheduledAt}
+                  onChange={(e) => {
+                    setScheduledAt(e.target.value);
+                    setScheduleErr('');
+                  }}
+                  className="w-full px-3 py-2 rounded-xl bg-white/5 border border-white/15 text-xs text-white"
+                />
+                {scheduleErr && <p className="text-[11px] text-rose-400 mt-1">{scheduleErr}</p>}
+              </div>
+            )}
+          </div>
+
+          <div className="space-y-2">
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-slate-300">Pin Location (Click map to adjust)</span>
+              <span className="font-mono text-cyan-300">
+                {coords.lat.toFixed(4)}, {coords.lng.toFixed(4)}
+              </span>
+            </div>
+            <LeafletMap
+              lat={coords.lat}
+              lng={coords.lng}
+              providerLat={17.385}
+              providerLng={78.4867}
+              onSelectLocation={(lat, lng) => setCoords({ lat, lng })}
+              heightClass="h-44"
+            />
+          </div>
+        </GlassCard>
+
+        <GlassCard className="lg:col-span-5 p-6 flex flex-col justify-between">
+          <div>
+            <p className="text-[11px] font-mono uppercase tracking-wider text-slate-400">
+              Matched Provider (within 10 km)
+            </p>
+            <div className="mt-3">
+              <RadioOptionCard
+                selected
+                onSelect={() => {}}
+                icon={<Fuel className="w-5 h-5" />}
+                title={DEMO_PROVIDERS[0].name}
+                subtitle={`${DEMO_PROVIDERS[0].distanceKm} km · ETA ${DEMO_PROVIDERS[0].etaMin}`}
+                badge="DEMO"
+              />
+            </div>
+          </div>
+
+          <div className="mt-6 pt-5 border-t border-white/10 space-y-4">
+            <div className="flex items-end justify-between">
+              <div>
+                <p className="text-[11px] font-mono uppercase tracking-wider text-slate-400">
+                  Simulated Total
+                </p>
+                <p className="text-xs text-slate-400 mt-0.5">No real charge processed</p>
+              </div>
+              <SplitMetric prefix="₹" major={estimatedAmount} minor=".00" size="lg" />
+            </div>
+
+            {offlineSavedMsg && (
+              <div className="p-3 rounded-xl bg-amber-500/15 border border-amber-400/35 text-xs text-amber-200">
+                {offlineSavedMsg}
+              </div>
+            )}
+
+            <motion.button
+              whileHover={{ scale: 1.01 }}
+              whileTap={{ scale: 0.985 }}
+              onClick={() => void submitFuel()}
+              className="w-full py-3.5 rounded-xl fr-cta-gradient text-sm font-semibold text-white"
+            >
+              {t.submitFuel}
+            </motion.button>
+          </div>
+        </GlassCard>
+      </FadeSlide>
+    </PageShell>
+  );
+}
+
+export function RoadsidePage() {
+  const navigate = useNavigate();
+  const { t, vehicles, selectedVehicle, setSubmittedRequest } = useApp();
+  const [roadsideType, setRoadsideType] = useState<'breakdown' | 'tyre' | 'battery' | 'towing'>('tyre');
+  const [roadsideNotes, setRoadsideNotes] = useState('');
+  const activeVehicleObj = vehicles.find((v) => v.id === selectedVehicle) || vehicles[0];
+
+  const submitRoadside = () => {
+    setSubmittedRequest({
+      id: 'FRQ-DEMO-8421',
+      service: `ROADSIDE · ${roadsideType.toUpperCase()}`,
+      provider: DEMO_PROVIDERS[1].name,
+      vehicle: activeVehicleObj?.label || 'Unassigned',
+      eta: DEMO_PROVIDERS[1].etaMin,
+    });
+    navigate('/track');
+  };
+
+  return (
+    <PageShell crumbs={[{ label: 'Home', to: '/' }, { label: t.roadsideTitle }]}>
+      <FadeSlide className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <GlassCard className="lg:col-span-7 p-6 space-y-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <h1 className="text-xl font-bold text-white">{t.roadsideTitle}</h1>
+              <p className="text-xs text-slate-400 mt-0.5">
+                Vehicle: <strong className="text-cyan-300">{activeVehicleObj?.label}</strong> · No
+                fuel quantity required
+              </p>
+            </div>
+            <DemoBadge label="SIMULATED" />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <RadioOptionCard
+              selected={roadsideType === 'tyre'}
+              onSelect={() => setRoadsideType('tyre')}
+              icon={<Disc className="w-5 h-5" />}
+              title="Tyre Assistance"
+              subtitle="Puncture repair & spare fitment"
+            />
+            <RadioOptionCard
+              selected={roadsideType === 'battery'}
+              onSelect={() => setRoadsideType('battery')}
+              icon={<BatteryCharging className="w-5 h-5" />}
+              title="Battery Jumpstart"
+              subtitle="12V / 24V portable boost"
+            />
+            <RadioOptionCard
+              selected={roadsideType === 'breakdown'}
+              onSelect={() => setRoadsideType('breakdown')}
+              icon={<Wrench className="w-5 h-5" />}
+              title="Vehicle Breakdown"
+              subtitle="On-spot mechanical inspection"
+            />
+            <RadioOptionCard
+              selected={roadsideType === 'towing'}
+              onSelect={() => setRoadsideType('towing')}
+              icon={<Truck className="w-5 h-5" />}
+              title="Towing Support"
+              subtitle="Flatbed or wheel-lift recovery"
+            />
+          </div>
+
+          <div>
+            <label className="text-xs text-slate-300 block mb-1.5">Describe the issue (optional)</label>
+            <textarea
+              rows={2}
+              value={roadsideNotes}
+              onChange={(e) => setRoadsideNotes(e.target.value.slice(0, 300))}
+              placeholder="e.g., Front left tyre flat near Jubilee Hills checkpost..."
+              className="w-full px-3.5 py-2 rounded-xl bg-white/5 border border-white/10 text-xs text-white placeholder:text-slate-500"
+            />
+          </div>
+        </GlassCard>
+
+        <GlassCard className="lg:col-span-5 p-6 flex flex-col justify-between">
+          <div>
+            <p className="text-[11px] font-mono uppercase tracking-wider text-slate-400">
+              Nearby Roadside Partner
+            </p>
+            <div className="mt-3">
+              <RadioOptionCard
+                selected
+                onSelect={() => {}}
+                icon={<Wrench className="w-5 h-5" />}
+                title={DEMO_PROVIDERS[1].name}
+                subtitle={`${DEMO_PROVIDERS[1].distanceKm} km · ETA ${DEMO_PROVIDERS[1].etaMin}`}
+                badge="DEMO"
+              />
+            </div>
+          </div>
+
+          <div className="mt-6 pt-5 border-t border-white/10 space-y-4">
+            <div className="flex items-end justify-between">
+              <div>
+                <p className="text-[11px] font-mono uppercase tracking-wider text-slate-400">
+                  Estimated Visit Fee
+                </p>
+                <p className="text-xs text-slate-400 mt-0.5">Simulated prototype quote</p>
+              </div>
+              <SplitMetric prefix="₹" major="399" minor=".00" size="lg" />
+            </div>
+
+            <motion.button
+              whileHover={{ scale: 1.01 }}
+              whileTap={{ scale: 0.985 }}
+              onClick={submitRoadside}
+              className="w-full py-3.5 rounded-xl fr-cta-gradient text-sm font-semibold text-white"
+            >
+              {t.submitRoadside}
+            </motion.button>
+          </div>
+        </GlassCard>
+      </FadeSlide>
+    </PageShell>
+  );
+}
+
+const STATUS_STEPS = ['submitted', 'accepted', 'en_route', 'arrived', 'completed'] as const;
+
+export function TrackPage() {
+  const { t, submittedRequest } = useApp();
+  const [statusIdx, setStatusIdx] = useState(0);
+  const [cancelled, setCancelled] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [submittedReview, setSubmittedReview] = useState<string | null>(null);
+  const [progressPct, setProgressPct] = useState(34);
+
+  useEffect(() => {
+    if (cancelled) return;
+    const timer = setInterval(() => {
+      setProgressPct((prev) => (prev >= 94 ? 22 : prev + 3));
+    }, 1200);
+    return () => clearInterval(timer);
+  }, [cancelled]);
+
+  return (
+    <PageShell crumbs={[{ label: 'Home', to: '/' }, { label: t.tabTrack }]}>
+      <FadeSlide className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <GlassCard className="lg:col-span-7 p-6">
+          <div className="flex items-center justify-between mb-4">
+            <div>
+              <h1 className="text-lg font-bold text-white">{t.liveTrackTitle}</h1>
+              <p className="text-xs text-slate-400">
+                {submittedRequest
+                  ? `${submittedRequest.id} · ${submittedRequest.provider} · ${submittedRequest.vehicle}`
+                  : 'DEMO Fuel Point (not real) · Prototype Route'}
+              </p>
+            </div>
+            <DemoBadge label="SIMULATED GPS" />
+          </div>
+
+          <div className="relative h-64 rounded-2xl bg-[#050A19] border border-white/10 overflow-hidden">
+            <svg className="w-full h-full" viewBox="0 0 600 260" fill="none">
+              <g stroke="rgba(148,163,184,0.08)" strokeWidth="1">
+                {[60, 120, 180, 240, 300, 360, 420, 480, 540].map((x) => (
+                  <line key={x} x1={x} y1="0" x2={x} y2="260" />
+                ))}
+                {[50, 100, 150, 200].map((y) => (
+                  <line key={y} x1="0" y1={y} x2="600" y2={y} />
+                ))}
+              </g>
+              <path
+                d="M 90 195 C 190 195, 220 95, 320 110 C 410 125, 450 65, 515 70"
+                stroke="rgba(37,99,235,0.35)"
+                strokeWidth="6"
+                strokeLinecap="round"
+              />
+              <motion.path
+                d="M 90 195 C 190 195, 220 95, 320 110 C 410 125, 450 65, 515 70"
+                stroke="#22D3EE"
+                strokeWidth="3"
+                strokeDasharray="8 8"
+                strokeLinecap="round"
+                animate={{ strokeDashoffset: [0, -32] }}
+                transition={{ duration: 1.8, repeat: Infinity, ease: 'linear' }}
+              />
+              <circle cx="515" cy="70" r="18" fill="rgba(34,211,238,0.16)" />
+              <circle cx="515" cy="70" r="7" fill="#22D3EE" />
+            </svg>
+
+            {!cancelled && (
+              <motion.div
+                animate={{
+                  left: `${14 + progressPct * 0.68}%`,
+                  top: `${72 - progressPct * 0.48}%`,
+                }}
+                transition={{ duration: 0.9, ease: FR_EASE }}
+                className="absolute -translate-x-1/2 -translate-y-1/2 flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-electric-500 text-white text-[11px] font-semibold shadow-glow-blue border border-cyan-300/60"
+              >
+                <Navigation className="w-3 h-3" />
+                Partner
+              </motion.div>
+            )}
+
+            <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[#070D1F]/90 border border-white/10 backdrop-blur-md">
+              <div>
+                <p className="text-[11px] text-slate-400">
+                  {cancelled ? 'Request Cancelled' : 'Estimated Arrival (with uncertainty)'}
+                </p>
+                <p className="text-sm font-bold text-white">
+                  {cancelled ? 'No active dispatch' : '11–16 min · ~1.1 km away'}
+                </p>
+              </div>
+              <button
+                onClick={() => setChatOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-electric-500/20 hover:bg-electric-500/35 border border-cyan-400/40 text-xs font-semibold text-cyan-200"
+              >
+                <MessageSquare className="w-3.5 h-3.5" />
+                {t.inAppChat}
+              </button>
+            </div>
+          </div>
+        </GlassCard>
+
+        <GlassCard className="lg:col-span-5 p-6 flex flex-col justify-between">
+          <div>
+            <h2 className="text-sm font-semibold text-white mb-4">Request Progression</h2>
+            <div className="space-y-3">
+              {STATUS_STEPS.map((st, idx) => {
+                const done = !cancelled && idx <= statusIdx;
+                return (
+                  <div key={st} className="flex items-center gap-3">
+                    <div
+                      className={`w-7 h-7 rounded-full flex items-center justify-center border ${
+                        done
+                          ? 'bg-cyan-400/20 border-cyan-400 text-cyan-300'
+                          : 'bg-white/5 border-white/10 text-slate-500'
+                      }`}
+                    >
+                      <CheckCircle2 className="w-4 h-4" />
+                    </div>
+                    <p className={`text-sm font-medium capitalize ${done ? 'text-white' : 'text-slate-500'}`}>
+                      {st.replace('_', ' ')}
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
+            {submittedReview && (
+              <div className="mt-4 p-3 rounded-xl bg-emerald-500/10 border border-emerald-400/25 text-xs text-emerald-200">
+                {submittedReview}
+              </div>
+            )}
+          </div>
+
+          <div className="mt-6 flex flex-wrap gap-2">
+            {!cancelled && statusIdx < STATUS_STEPS.length - 1 && (
+              <button
+                onClick={() => setStatusIdx((prev) => Math.min(STATUS_STEPS.length - 1, prev + 1))}
+                className="flex-1 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-medium text-white"
+              >
+                Simulate Next Step
+              </button>
+            )}
+            {!cancelled && statusIdx <= 1 && (
+              <button
+                onClick={() => setCancelled(true)}
+                className="px-3.5 py-2.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/30 text-xs font-medium text-rose-200 inline-flex items-center gap-1"
+              >
+                <XCircle className="w-3.5 h-3.5" />
+                {t.cancelRequest}
+              </button>
+            )}
+            {!cancelled && statusIdx === STATUS_STEPS.length - 1 && (
+              <button
+                onClick={() => setReviewOpen(true)}
+                className="flex-1 py-2.5 rounded-xl fr-cta-gradient text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5"
+              >
+                <Star className="w-3.5 h-3.5" />
+                {t.rateService}
+              </button>
+            )}
+          </div>
+        </GlassCard>
+      </FadeSlide>
+
+      <ChatDrawer
+        open={chatOpen}
+        partnerName={submittedRequest?.provider || 'DEMO Partner'}
+        onClose={() => setChatOpen(false)}
+      />
+      <ReviewModal
+        open={reviewOpen}
+        onClose={() => setReviewOpen(false)}
+        onSubmit={(rating, comment) =>
+          setSubmittedReview(`Review recorded (Simulated): ${rating}/5 stars${comment ? ` — "${comment}"` : ''}`)
+        }
+      />
+    </PageShell>
+  );
+}
+
+export function ProfilePage() {
+  const { t, lang, setLang, vehicles, setVehicles, selectedVehicle, setSelectedVehicle, serviceHistory } = useApp();
+  const [drafts, setDrafts] = useState(() => getOfflineDrafts());
+  const [profileName, setProfileName] = useState(() => localStorage.getItem('fr_name') || 'Aarav Rao');
+  const [profilePhone, setProfilePhone] = useState(() => localStorage.getItem('fr_phone') || '+91 98480 12345');
+  const [profileSaved, setProfileSaved] = useState(false);
+
+  const [vehicleModalOpen, setVehicleModalOpen] = useState(false);
+  const [newReg, setNewReg] = useState('');
+  const [newKind, setNewKind] = useState('Car · Petrol');
+  const [vehicleErr, setVehicleErr] = useState('');
+
+  const handleAddVehicle = () => {
+    const trimmed = newReg.trim().toUpperCase();
+    if (trimmed.length < 2 || trimmed.length > 32) {
+      setVehicleErr('Registration must be between 2 and 32 characters (FR-05).');
+      return;
+    }
+    const created = {
+      id: `v-${Date.now()}`,
+      label: trimmed,
+      kind: newKind,
+      fuel: newKind.toLowerCase().includes('diesel') ? 'diesel' : 'petrol',
+    };
+    setVehicles((prev) => [...prev, created]);
+    setSelectedVehicle(created.id);
+    setNewReg('');
+    setVehicleErr('');
+    setVehicleModalOpen(false);
+  };
+
+  return (
+    <PageShell crumbs={[{ label: 'Home', to: '/' }, { label: t.tabProfile }]}>
+      <FadeSlide className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <GlassCard className="lg:col-span-6 p-6 space-y-4">
+          <div className="flex items-center gap-2.5">
+            <UserCircle2 className="w-5 h-5 text-cyan-300" />
+            <h1 className="text-lg font-bold text-white">{t.tabProfile}</h1>
+          </div>
+          <div className="space-y-3">
+            <div>
+              <label className="text-xs text-slate-400 block mb-1">Full Name (max 120)</label>
+              <input
+                value={profileName}
+                onChange={(e) => setProfileName(e.target.value.slice(0, 120))}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-white/5 border border-white/10 text-xs text-white"
+              />
+            </div>
+            <div>
+              <label className="text-xs text-slate-400 block mb-1">Phone</label>
+              <input
+                value={profilePhone}
+                onChange={(e) => setProfilePhone(e.target.value.slice(0, 20))}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-white/5 border border-white/10 text-xs text-white"
+              />
+            </div>
+            <div>
+              <label className="text-xs text-slate-400 block mb-1">Preferred Language</label>
+              <select
+                value={lang}
+                onChange={(e) => setLang(e.target.value as LangCode)}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#0C1530] border border-white/10 text-xs text-white"
+              >
+                {SUPPORTED_LANGUAGES.map((l) => (
+                  <option key={l.code} value={l.code}>
+                    {l.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <button
+            onClick={() => {
+              localStorage.setItem('fr_name', profileName);
+              localStorage.setItem('fr_phone', profilePhone);
+              setProfileSaved(true);
+              setTimeout(() => setProfileSaved(false), 2000);
+            }}
+            className="w-full py-2.5 rounded-xl fr-cta-gradient text-xs font-semibold text-white"
+          >
+            {profileSaved ? 'Saved Locally!' : 'Save Profile Settings'}
+          </button>
+        </GlassCard>
+
+        <GlassCard className="lg:col-span-6 p-6 space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-base font-bold text-white">{t.manageVehicles}</h2>
+            <button
+              onClick={() => setVehicleModalOpen(true)}
+              className="px-3 py-1.5 rounded-xl bg-cyan-400/15 border border-cyan-400/35 text-xs font-semibold text-cyan-200 inline-flex items-center gap-1"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Add Vehicle
+            </button>
+          </div>
+          <div className="space-y-2.5">
+            {vehicles.map((v) => (
+              <div
+                key={v.id}
+                className="p-3.5 rounded-xl bg-white/[0.03] border border-white/10 flex items-center justify-between"
+              >
+                <div className="flex items-center gap-2.5">
+                  <Car className="w-4 h-4 text-cyan-300" />
+                  <div>
+                    <p className="text-sm font-semibold text-white">{v.label}</p>
+                    <p className="text-xs text-slate-400">{v.kind}</p>
+                  </div>
+                </div>
+                {vehicles.length > 1 && (
+                  <button
+                    aria-label={`Remove ${v.label}`}
+                    onClick={() => {
+                      setVehicles((prev) => prev.filter((item) => item.id !== v.id));
+                      if (selectedVehicle === v.id) {
+                        const fallback = vehicles.find((item) => item.id !== v.id);
+                        if (fallback) setSelectedVehicle(fallback.id);
+                      }
+                    }}
+                    className="p-2 rounded-lg bg-white/5 hover:bg-rose-500/20 text-slate-400 hover:text-rose-300"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+
+          <div className="pt-4 border-t border-white/10 space-y-2.5">
+            <h3 className="text-sm font-bold text-white">Service History</h3>
+            {serviceHistory.map((item) => (
+              <div key={item.id} className="p-3 rounded-xl bg-white/[0.03] border border-white/10 flex justify-between text-xs">
+                <span className="text-white font-medium">{item.service} · {item.vehicle}</span>
+                <span className="font-mono text-cyan-300">{item.id}</span>
+              </div>
+            ))}
+          </div>
+
+          {drafts.length > 0 && (
+            <div className="pt-4 border-t border-white/10 space-y-2.5">
+              <h3 className="text-sm font-bold text-amber-300">Saved Offline Drafts (Not Dispatched)</h3>
+              {drafts.map((d) => (
+                <div key={d.id} className="p-3 rounded-xl bg-amber-500/10 border border-amber-400/25 flex items-center justify-between text-xs">
+                  <span className="text-amber-100">{d.service.toUpperCase()} · {d.status}</span>
+                  <button
+                    onClick={() => {
+                      clearOfflineDraft(d.id);
+                      setDrafts(getOfflineDrafts());
+                    }}
+                    className="text-rose-300 hover:underline"
+                  >
+                    Discard
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </GlassCard>
+      </FadeSlide>
+
+      <ActionModal
+        open={vehicleModalOpen}
+        title="Add Vehicle"
+        onClose={() => {
+          setVehicleModalOpen(false);
+          setVehicleErr('');
+        }}
+      >
+        <div className="space-y-3">
+          <div>
+            <label className="text-xs text-slate-400 block mb-1">Registration Number</label>
+            <input
+              value={newReg}
+              onChange={(e) => setNewReg(e.target.value)}
+              placeholder="e.g. TS 09 AB 1234"
+              className="w-full px-3.5 py-2.5 rounded-xl bg-white/5 border border-white/10 text-xs text-white"
+            />
+          </div>
+          <div>
+            <label className="text-xs text-slate-400 block mb-1">Vehicle Type</label>
+            <select
+              value={newKind}
+              onChange={(e) => setNewKind(e.target.value)}
+              className="w-full px-3.5 py-2.5 rounded-xl bg-[#0C1530] border border-white/10 text-xs text-white"
+            >
+              <option value="Car · Petrol">Car · Petrol</option>
+              <option value="Car · Diesel">Car · Diesel</option>
+              <option value="Two-Wheeler · Petrol">Two-Wheeler · Petrol</option>
+              <option value="Commercial · Diesel">Commercial · Diesel</option>
+            </select>
+          </div>
+          {vehicleErr && <p className="text-xs text-rose-400">{vehicleErr}</p>}
+          <button
+            onClick={handleAddVehicle}
+            className="w-full py-2.5 rounded-xl fr-cta-gradient text-xs font-semibold text-white"
+          >
+            Save Vehicle
+          </button>
+        </div>
+      </ActionModal>
+    </PageShell>
+  );
+}

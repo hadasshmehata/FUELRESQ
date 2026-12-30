@@ -1,0 +1,231 @@
+"""FUELRESQ FastAPI Backend — AI Support, Provider Matching, Demand Prediction, Routing & Safety."""
+
+from __future__ import annotations
+
+import math
+import os
+from typing import Literal, Optional
+
+import httpx
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
+
+app = FastAPI(
+    title="FUELRESQ API",
+    version="0.4.0",
+    description="AI-powered mobility assistance backend (Prototype: DEMO providers & SIMULATED payments).",
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://127.0.0.1:5173", "http://localhost:5173"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+class SupportRequest(BaseModel):
+    message: str = Field(..., min_length=1, max_length=1000)
+    language: str = Field(default="en", min_length=2, max_length=16)
+
+
+class ProviderCandidate(BaseModel):
+    id: str
+    name: str
+    lat: float
+    lng: float
+    services: list[str]
+    verified: bool
+    available: bool
+    service_radius_m: int = Field(default=10000, gt=0)
+    is_demo: bool = True
+
+
+class MatchRequest(BaseModel):
+    lat: float = Field(..., ge=-90, le=90)
+    lng: float = Field(..., ge=-180, le=180)
+    service: Literal["petrol", "diesel", "breakdown", "tyre", "battery", "towing"]
+    candidates: list[ProviderCandidate] = Field(default_factory=list)
+
+
+class RouteRequest(BaseModel):
+    from_lat: float = Field(..., ge=-90, le=90)
+    from_lng: float = Field(..., ge=-180, le=180)
+    to_lat: float = Field(..., ge=-90, le=90)
+    to_lng: float = Field(..., ge=-180, le=180)
+
+
+class EmergencyAdviceRequest(BaseModel):
+    problem: Literal["out_of_fuel", "tyre", "battery", "breakdown", "unsafe_location"]
+    language: str = Field(default="en", min_length=2, max_length=16)
+
+
+def haversine_m(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
+    r = 6_371_000.0
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp = math.radians(lat2 - lat1)
+    dl = math.radians(lng2 - lng1)
+    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 2 * r * math.atan2(math.sqrt(a), math.sqrt(1 - a))
+
+
+@app.get("/health")
+def health():
+    return {
+        "status": "ok",
+        "prototype_mode": True,
+        "gemini_configured": bool(os.getenv("GEMINI_API_KEY")),
+    }
+
+
+@app.post("/api/ai/support")
+async def ai_support(req: SupportRequest):
+    """Multilingual AI customer support with Gemini API when configured, else deterministic fallback."""
+    api_key = os.getenv("GEMINI_API_KEY")
+    if api_key:
+        prompt = (
+            f"You are FUELRESQ Support (India). Reply concisely in language '{req.language}'. "
+            "Remind users that fuel delivery in this prototype is simulated and never replace 112.\n"
+            f"User: {req.message}"
+        )
+        url = (
+            "https://generativelanguage.googleapis.com/v1beta/models/"
+            f"gemini-2.0-flash:generateContent?key={api_key}"
+        )
+        try:
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                resp = await client.post(
+                    url, json={"contents": [{"parts": [{"text": prompt}]}]}
+                )
+                if resp.status_code == 200:
+                    data = resp.json()
+                    text = data["candidates"][0]["content"]["parts"][0]["text"]
+                    return {"reply": text, "source": "gemini", "language": req.language}
+        except Exception:
+            pass
+
+    lower = req.message.lower()
+    if req.language == "hi":
+        reply = (
+            "FUELRESQ सहायता: ईंधन (पेट्रोल/डीज़ल) या रोडसाइड मदद के लिए होम से सेवा चुनें। "
+            "आपात स्थिति में कृपया 112 पर कॉल करें। (सिम्युलेटेड प्रोटोटाइप)"
+        )
+    elif "sos" in lower or "unsafe" in lower or "emergency" in lower:
+        reply = (
+            "If you are in immediate danger, please dial 112 (official emergency services in India). "
+            "You can also use FUELRESQ SAFE to notify your trusted contacts."
+        )
+    elif "fuel" in lower or "petrol" in lower or "diesel" in lower:
+        reply = (
+            "Open 'Fuel Assist' to request Petrol or Diesel (recommended 5 L to reach the nearest station). "
+            "All providers in this prototype are DEMO."
+        )
+    else:
+        reply = (
+            "Welcome to FUELRESQ! Choose Fuel Assist or Roadside Assistance from the homepage, "
+            "or open FUELRESQ SAFE for trusted-contact alerts."
+        )
+    return {"reply": reply, "source": "deterministic_fallback", "language": req.language}
+
+
+@app.post("/api/ai/match-provider")
+def match_provider(req: MatchRequest):
+    """Intelligent provider matching: filters by verified, available, service, and service_radius_m."""
+    eligible = []
+    for p in req.candidates:
+        if not (p.verified and p.available and req.service in p.services):
+            continue
+        dist_m = haversine_m(req.lat, req.lng, p.lat, p.lng)
+        if dist_m <= p.service_radius_m:
+            eligible.append(
+                {
+                    "id": p.id,
+                    "name": p.name,
+                    "distance_m": round(dist_m, 1),
+                    "is_demo": p.is_demo,
+                    "eta_min_low": max(5, round(dist_m / 450)),
+                    "eta_min_high": max(9, round(dist_m / 280)),
+                }
+            )
+    eligible.sort(key=lambda x: x["distance_m"])
+    if not eligible:
+        return {
+            "matched": None,
+            "alternatives": ["roadside_assistance", "official_emergency_112"]
+            if req.service in ("petrol", "diesel")
+            else ["official_emergency_112"],
+            "message": "No verified available provider within service radius.",
+        }
+    return {"matched": eligible[0], "candidates_count": len(eligible)}
+
+
+@app.get("/api/ai/demand-prediction")
+def demand_prediction(zone: str = "hyderabad-demo"):
+    """Simulated hourly fuel & roadside demand forecast."""
+    return {
+        "zone": zone,
+        "simulated": True,
+        "series": [
+            {"hour": "06:00", "fuel": 18, "roadside": 9},
+            {"hour": "09:00", "fuel": 42, "roadside": 21},
+            {"hour": "12:00", "fuel": 36, "roadside": 17},
+            {"hour": "15:00", "fuel": 29, "roadside": 24},
+            {"hour": "18:00", "fuel": 58, "roadside": 31},
+            {"hour": "21:00", "fuel": 47, "roadside": 19},
+        ],
+    }
+
+
+@app.post("/api/ai/route-eta")
+async def route_eta(req: RouteRequest):
+    """Route & ETA estimation with OSRM (public demo) + clear uncertainty range."""
+    dist_m = haversine_m(req.from_lat, req.from_lng, req.to_lat, req.to_lng)
+    osrm_url = (
+        f"https://router.project-osrm.org/route/v1/driving/"
+        f"{req.from_lng},{req.from_lat};{req.to_lng},{req.to_lat}?overview=false"
+    )
+    try:
+        async with httpx.AsyncClient(timeout=4.0) as client:
+            resp = await client.get(osrm_url)
+            if resp.status_code == 200:
+                data = resp.json()
+                route = data["routes"][0]
+                dur_min = max(3, round(route["duration"] / 60))
+                return {
+                    "distance_m": round(route["distance"], 1),
+                    "eta_min_low": dur_min,
+                    "eta_min_high": dur_min + 6,
+                    "uncertainty_note": "Traffic and road conditions may vary (+/- 6 min).",
+                    "source": "osrm",
+                }
+    except Exception:
+        pass
+
+    est_min = max(4, round(dist_m / 350))
+    return {
+        "distance_m": round(dist_m, 1),
+        "eta_min_low": est_min,
+        "eta_min_high": est_min + 7,
+        "uncertainty_note": "Estimated from straight-line distance (+/- 7 min).",
+        "source": "haversine_fallback",
+    }
+
+
+@app.post("/api/ai/emergency-advice")
+def emergency_advice(req: EmergencyAdviceRequest):
+    """Problem-specific emergency guidance (never replaces official 112)."""
+    advice_map = {
+        "out_of_fuel": "Pull over safely, turn on hazard lights, and request 5 L Fuel Assist or towing to the nearest station.",
+        "tyre": "Engage handbrake on level ground, turn on hazard lights, and request Tyre Assistance.",
+        "battery": "Avoid repeated cranking; request Battery Jumpstart assistance.",
+        "breakdown": "Stay visible with hazard lights on and request Vehicle Breakdown inspection.",
+        "unsafe_location": "If you feel unsafe, dial 112 immediately and enable FUELRESQ SAFE trusted-contact sharing.",
+    }
+    return {
+        "problem": req.problem,
+        "guidance": advice_map[req.problem],
+        "official_emergency_number": "112",
+        "disclaimer": "AI guidance does not replace official emergency services.",
+    }
