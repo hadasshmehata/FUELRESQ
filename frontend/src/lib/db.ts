@@ -629,6 +629,73 @@ export async function fetchProfileRpc(): Promise<{ full_name: string; phone: str
   return data as { full_name: string; phone: string | null; language: string } | null;
 }
 
+export async function fetchVehiclesRpc(): Promise<
+  Array<{ id: string; registration: string; kind: string; fuel: string | null; is_default: boolean }>
+> {
+  if (!isSupabaseConfigured || !supabase) return [];
+  const { data, error } = await supabase
+    .from('vehicles')
+    .select('id, registration, kind, fuel, is_default')
+    .order('is_default', { ascending: false });
+  if (error) throw new Error(error.message);
+  return Array.isArray(data) ? data : [];
+}
+
+export async function addVehicleRpc(
+  registration: string,
+  kind: 'two_wheeler' | 'car' | 'commercial',
+  fuel: 'petrol' | 'diesel'
+): Promise<{ id: string; registration: string; kind: string; fuel: string }> {
+  if (isSupabaseConfigured && supabase) {
+    const { data, error } = await supabase
+      .from('vehicles')
+      .insert({ registration, kind, fuel })
+      .select('id, registration, kind, fuel')
+      .single();
+    if (error) throw new Error(error.message);
+    return data as { id: string; registration: string; kind: string; fuel: string };
+  }
+  return { id: `v-${Date.now()}`, registration, kind, fuel };
+}
+
+export async function updateVehicleRpc(
+  id: string,
+  registration: string,
+  kind: 'two_wheeler' | 'car' | 'commercial',
+  fuel: 'petrol' | 'diesel'
+): Promise<void> {
+  if (isSupabaseConfigured && supabase && /^[0-9a-f-]{36}$/i.test(id)) {
+    const { error } = await supabase
+      .from('vehicles')
+      .update({ registration, kind, fuel })
+      .eq('id', id);
+    if (error) throw new Error(error.message);
+  }
+}
+
+export async function deleteVehicleRpc(id: string): Promise<void> {
+  if (isSupabaseConfigured && supabase && /^[0-9a-f-]{36}$/i.test(id)) {
+    const { error } = await supabase.from('vehicles').delete().eq('id', id);
+    if (error) throw new Error(error.message);
+  }
+}
+
+export async function fetchMyProviderIdRpc(): Promise<string | null> {
+  if (!isSupabaseConfigured || !supabase) return null;
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return null;
+  const { data, error } = await supabase
+    .from('provider_members')
+    .select('provider_id')
+    .eq('user_id', user.id)
+    .limit(1)
+    .maybeSingle();
+  if (error) return null;
+  return (data as { provider_id: string } | null)?.provider_id ?? null;
+}
+
 export async function requestAccountDeletionRpc(): Promise<void> {
   if (isSupabaseConfigured && supabase) {
     const { error } = await supabase.rpc('request_account_deletion');

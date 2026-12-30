@@ -15,6 +15,8 @@ import {
   confirmCodPaymentRpc,
   fetchProviderAssignedRequestsRpc,
   providerStaffListRpc,
+  fetchMyProviderIdRpc,
+  updateProviderProfileRpc,
 } from '../lib/db';
 import { isSupabaseConfigured } from '../lib/supabase';
 
@@ -38,6 +40,7 @@ const INITIAL_REQUESTS: IncomingReq[] = [
 ];
 
 interface SupplierCtxVal {
+  providerId: string | null;
   requests: IncomingReq[];
   setRequests: React.Dispatch<React.SetStateAction<IncomingReq[]>>;
   stationName: string;
@@ -61,12 +64,14 @@ export function SupplierLayout() {
   const authText = MODULE_TEXT[getModuleLang(lang)].auth;
 
   const [available, setAvailable] = useState(true);
+  const [providerId, setProviderId] = useState<string | null>(null);
   const [stationName, setStationName] = useState('DEMO Fuel Point (not real)');
   const [radiusM, setRadiusM] = useState('10000');
   const [requests, setRequests] = useState<IncomingReq[]>(isSupabaseConfigured ? [] : INITIAL_REQUESTS);
 
   useEffect(() => {
     if (!isSupabaseConfigured) return;
+    void fetchMyProviderIdRpc().then((pid) => setProviderId(pid));
     void fetchProviderAssignedRequestsRpc()
       .then((rows) => {
         setRequests(
@@ -102,7 +107,7 @@ export function SupplierLayout() {
   ];
 
   return (
-    <SupplierCtx.Provider value={{ requests, setRequests, stationName, setStationName, radiusM, setRadiusM }}>
+    <SupplierCtx.Provider value={{ providerId, requests, setRequests, stationName, setStationName, radiusM, setRadiusM }}>
       <PageShell crumbs={[{ label: 'Home', to: '/' }, { label: t.title }]}>
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-2xl bg-white/[0.03] border border-white/10">
           <div className="flex items-center gap-2 text-xs text-slate-300">
@@ -338,11 +343,11 @@ export function SupplierQueuePage() {
 export function SupplierProfilePage() {
   const { lang } = useApp();
   const t = MODULE_TEXT[getModuleLang(lang)].supplier;
-  const { stationName, setStationName, radiusM, setRadiusM } = useSupplier();
+  const { providerId, stationName, setStationName, radiusM, setRadiusM } = useSupplier();
   const [radiusMsg, setRadiusMsg] = useState('');
   const [radiusErr, setRadiusErr] = useState('');
 
-  const saveRadius = (e: React.FormEvent) => {
+  const saveRadius = async (e: React.FormEvent) => {
     e.preventDefault();
     setRadiusMsg('');
     setRadiusErr('');
@@ -355,7 +360,14 @@ export function SupplierProfilePage() {
       setRadiusErr('Station name must be at least 2 characters (FR-05).');
       return;
     }
-    setRadiusMsg(`Saved ${stationName.trim()} · Radius ${num} m`);
+    try {
+      if (isSupabaseConfigured && providerId) {
+        await updateProviderProfileRpc(providerId, stationName.trim(), num);
+      }
+      setRadiusMsg(`Saved ${stationName.trim()} · Radius ${num} m`);
+    } catch (err) {
+      setRadiusErr(err instanceof Error ? err.message : 'Unable to save provider profile.');
+    }
   };
 
   return (

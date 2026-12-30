@@ -3,6 +3,7 @@ import { LangCode, TRANSLATIONS, TranslationSet } from '../i18n/translations';
 import { DEMO_VEHICLES } from '../data/demoData';
 import { PortalRole, RoleSession } from '../components/auth/RoleAuthGate';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
+import { fetchVehiclesRpc } from '../lib/db';
 
 export interface VehicleItem {
   id: string;
@@ -102,16 +103,36 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!isSupabaseConfigured || !supabase) return;
+    const syncVehicles = () => {
+      void fetchVehiclesRpc()
+        .then((rows) => {
+          if (rows.length > 0) {
+            setVehicles(
+              rows.map((r) => ({
+                id: r.id,
+                label: r.registration,
+                kind: r.kind,
+                fuel: r.fuel || 'petrol',
+              }))
+            );
+            const def = rows.find((r) => r.is_default) || rows[0];
+            setSelectedVehicle(def.id);
+          }
+        })
+        .catch(() => {});
+    };
     void supabase.auth.getSession().then(({ data }) => {
       const u = data.session?.user;
       if (u?.email) {
         setCustomerSession({ email: u.email, name: (u.user_metadata?.full_name as string) || u.email });
+        syncVehicles();
       }
     });
     const { data: sub } = supabase.auth.onAuthStateChange((_ev, session) => {
       const u = session?.user;
       if (u?.email) {
         setCustomerSession({ email: u.email, name: (u.user_metadata?.full_name as string) || u.email });
+        syncVehicles();
       } else {
         setCustomerSession(null);
       }

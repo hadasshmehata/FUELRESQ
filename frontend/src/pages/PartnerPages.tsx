@@ -7,7 +7,7 @@ import { GlassCard, DemoBadge } from '../components/ui/GlassCard';
 import { AnimatedNumber, FadeSlide } from '../components/ui/MotionPrimitives';
 import { useApp } from '../context/AppContext';
 import { getModuleLang, MODULE_TEXT } from '../i18n/moduleTranslations';
-import { updateRequestStatusRpc, confirmCodPaymentRpc, fetchProviderAssignedRequestsRpc, acceptRequestRpc, rejectRequestRpc, setAvailabilityRpc } from '../lib/db';
+import { updateRequestStatusRpc, confirmCodPaymentRpc, fetchProviderAssignedRequestsRpc, acceptRequestRpc, rejectRequestRpc, setAvailabilityRpc, updateProfileRpc } from '../lib/db';
 import { isSupabaseConfigured } from '../lib/supabase';
 
 const PARTNER_STATES = ['accepted', 'en_route', 'arrived', 'completed'] as const;
@@ -355,7 +355,7 @@ export function PartnerProfilePage() {
   const [profileMsg, setProfileMsg] = useState('');
   const [profileErr, setProfileErr] = useState('');
 
-  const saveProfile = (e: React.FormEvent) => {
+  const saveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     setProfileMsg('');
     setProfileErr('');
@@ -363,7 +363,12 @@ export function PartnerProfilePage() {
       setProfileErr('Partner name must be at least 2 characters.');
       return;
     }
-    setProfileMsg('Partner profile updated (Simulated).');
+    try {
+      await updateProfileRpc({ fullName: partnerName.trim(), phone: '', language: lang });
+      setProfileMsg(isSupabaseConfigured ? 'Partner profile saved.' : 'Partner profile updated (Simulated).');
+    } catch (err) {
+      setProfileErr(err instanceof Error ? err.message : 'Unable to save partner profile.');
+    }
   };
 
   return (

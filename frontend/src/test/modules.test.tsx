@@ -186,17 +186,17 @@ describe('FUELRESQ Page-by-Page Router & Module Suite', () => {
     expect(await screen.findByText(/COD Paid: DEMO-COD-SIM-/i)).toBeInTheDocument();
   });
 
-  it('10. Profile vehicle edit and set default work cleanly', () => {
+  it('10. Profile vehicle edit and set default work cleanly', async () => {
     renderRoute('/profile');
     fireEvent.click(screen.getAllByRole('button', { name: /^Edit$/i })[0]);
     const input = screen.getByPlaceholderText(/e\.g\. TS 09 AB 1234/i);
     fireEvent.change(input, { target: { value: 'TS 09 XY 9999' } });
     fireEvent.click(screen.getByRole('button', { name: /Save Vehicle/i }));
-    expect(screen.getByText(/TS 09 XY 9999/i)).toBeInTheDocument();
+    expect(await screen.findByText(/TS 09 XY 9999/i)).toBeInTheDocument();
 
     const setDefaultButtons = screen.getAllByRole('button', { name: /Set Default/i });
     fireEvent.click(setDefaultButtons[0]);
-    expect(screen.getByText(/^Default$/i)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText(/^Default$/i)).toBeInTheDocument());
   });
 
   it('11. Quote pricing (base + fee + GST) and selected payment method survive checkout to TrackPage PaymentModal', async () => {

@@ -18,6 +18,7 @@ import {
   adminResolveComplaintRpc,
   adminListAuditLogsRpc,
   adminListPartnersRpc,
+  adminListPaymentsRpc,
   adminSetRoleRpc,
 } from '../lib/db';
 import { isSupabaseConfigured } from '../lib/supabase';
@@ -33,6 +34,7 @@ interface AdminCtxVal {
   setRequests: React.Dispatch<React.SetStateAction<{ id: string; service: string; status: string; provider: string }[]>>;
   complaints: { id: string; body: string; resolved: boolean }[];
   setComplaints: React.Dispatch<React.SetStateAction<{ id: string; body: string; resolved: boolean }[]>>;
+  payments: { payment_id: string; request_id: string; method: string; status: string; tx_ref: string; amount_paise: number; created_at: string }[];
   auditEntries: string[];
   appendAudit: (e: string) => void;
 }
@@ -84,6 +86,9 @@ export function AdminLayout() {
       ? []
       : [{ id: 'CMP-101', body: 'Delayed ETA estimate on highway stretch (Demo)', resolved: false }]
   );
+  const [payments, setPayments] = useState<
+    { payment_id: string; request_id: string; method: string; status: string; tx_ref: string; amount_paise: number; created_at: string }[]
+  >([]);
   const [auditEntries, setAuditEntries] = useState(
     isSupabaseConfigured
       ? []
@@ -135,6 +140,9 @@ export function AdminLayout() {
         )
       )
       .catch(() => {});
+    void adminListPaymentsRpc()
+      .then((rows) => setPayments(rows))
+      .catch(() => {});
   }, [session]);
 
   if (!session || session.role !== 'admin') {
@@ -168,6 +176,7 @@ export function AdminLayout() {
         setRequests,
         complaints,
         setComplaints,
+        payments,
         auditEntries,
         appendAudit,
       }}
@@ -212,7 +221,7 @@ export function AdminLayout() {
 }
 
 export function AdminOverviewPage() {
-  const { suppliers, requests, auditEntries } = useAdmin();
+  const { suppliers, requests, payments, auditEntries } = useAdmin();
   const [chartFilter, setChartFilter] = useState<'all' | 'fuel' | 'roadside'>('all');
   const maxVal = 60;
 
@@ -289,6 +298,25 @@ export function AdminOverviewPage() {
             </div>
           ))}
         </div>
+      </GlassCard>
+
+      <GlassCard className="p-6 space-y-3">
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-bold text-white">Simulated Payments & COD Monitoring</h2>
+          <DemoBadge label="SIMULATED LEDGER" />
+        </div>
+        {payments.length === 0 ? (
+          <p className="text-xs text-slate-400">No simulated payments recorded yet in this environment.</p>
+        ) : (
+          <div className="space-y-2">
+            {payments.slice(0, 10).map((p) => (
+              <div key={p.payment_id} className="p-3 rounded-xl bg-white/[0.03] border border-white/10 flex flex-wrap justify-between gap-2 text-xs">
+                <span className="font-mono text-white uppercase">{p.method} · {p.status} · ₹{(p.amount_paise / 100).toFixed(2)}</span>
+                <span className="font-mono text-cyan-300">{p.tx_ref}</span>
+              </div>
+            ))}
+          </div>
+        )}
       </GlassCard>
     </FadeSlide>
   );

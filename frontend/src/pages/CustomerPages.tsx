@@ -44,6 +44,10 @@ import {
   getRequestPaymentRpc,
   fetchProfileRpc,
   customerPaymentHistoryRpc,
+  addVehicleRpc,
+  updateVehicleRpc,
+  deleteVehicleRpc,
+  setDefaultVehicleRpc,
   DiscoveredProvider,
 } from '../lib/db';
 import { calculateSimulatedQuote, isQuoteExpired } from '../lib/pricing';
@@ -1156,31 +1160,42 @@ export function ProfilePage() {
   const [newKind, setNewKind] = useState('Car · Petrol');
   const [vehicleErr, setVehicleErr] = useState('');
 
-  const handleSaveVehicle = () => {
+  const handleSaveVehicle = async () => {
     const trimmed = newReg.trim().toUpperCase();
     if (trimmed.length < 2 || trimmed.length > 32) {
       setVehicleErr('Registration must be between 2 and 32 characters (FR-05).');
       return;
     }
-    const fuel = newKind.toLowerCase().includes('diesel') ? 'diesel' : 'petrol';
-    if (editingVehicleId) {
-      setVehicles((prev) =>
-        prev.map((item) => (item.id === editingVehicleId ? { ...item, label: trimmed, kind: newKind, fuel } : item))
-      );
-    } else {
-      const created = {
-        id: `v-${Date.now()}`,
-        label: trimmed,
-        kind: newKind,
-        fuel,
-      };
-      setVehicles((prev) => [...prev, created]);
-      setSelectedVehicle(created.id);
+    const fuel: 'petrol' | 'diesel' = newKind.toLowerCase().includes('diesel') ? 'diesel' : 'petrol';
+    const dbKind: 'two_wheeler' | 'car' | 'commercial' = newKind.toLowerCase().includes('two-wheeler')
+      ? 'two_wheeler'
+      : newKind.toLowerCase().includes('commercial')
+      ? 'commercial'
+      : 'car';
+    try {
+      if (editingVehicleId) {
+        await updateVehicleRpc(editingVehicleId, trimmed, dbKind, fuel);
+        setVehicles((prev) =>
+          prev.map((item) => (item.id === editingVehicleId ? { ...item, label: trimmed, kind: newKind, fuel } : item))
+        );
+      } else {
+        const res = await addVehicleRpc(trimmed, dbKind, fuel);
+        const created = {
+          id: res.id,
+          label: trimmed,
+          kind: newKind,
+          fuel,
+        };
+        setVehicles((prev) => [...prev, created]);
+        setSelectedVehicle(created.id);
+      }
+      setEditingVehicleId(null);
+      setNewReg('');
+      setVehicleErr('');
+      setVehicleModalOpen(false);
+    } catch (err) {
+      setVehicleErr(err instanceof Error ? err.message : 'Unable to save vehicle.');
     }
-    setEditingVehicleId(null);
-    setNewReg('');
-    setVehicleErr('');
-    setVehicleModalOpen(false);
   };
 
   return (
@@ -1292,7 +1307,14 @@ export function ProfilePage() {
                 <div className="flex items-center gap-1.5">
                   {selectedVehicle !== v.id && (
                     <button
-                      onClick={() => setSelectedVehicle(v.id)}
+                      onClick={async () => {
+                        try {
+                          await setDefaultVehicleRpc(v.id);
+                          setSelectedVehicle(v.id);
+                        } catch (err) {
+                          setVehicleErr(err instanceof Error ? err.message : 'Unable to set default vehicle.');
+                        }
+                      }}
                       className="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-cyan-400/15 border border-white/10 text-[11px] text-cyan-200"
                     >
                       Set Default
@@ -1313,11 +1335,16 @@ export function ProfilePage() {
                   {vehicles.length > 1 && (
                     <button
                       aria-label={`Remove ${v.label}`}
-                      onClick={() => {
-                        setVehicles((prev) => prev.filter((item) => item.id !== v.id));
-                        if (selectedVehicle === v.id) {
-                          const fallback = vehicles.find((item) => item.id !== v.id);
-                          if (fallback) setSelectedVehicle(fallback.id);
+                      onClick={async () => {
+                        try {
+                          await deleteVehicleRpc(v.id);
+                          setVehicles((prev) => prev.filter((item) => item.id !== v.id));
+                          if (selectedVehicle === v.id) {
+                            const fallback = vehicles.find((item) => item.id !== v.id);
+                            if (fallback) setSelectedVehicle(fallback.id);
+                          }
+                        } catch (err) {
+                          setVehicleErr(err instanceof Error ? err.message : 'Unable to delete vehicle.');
                         }
                       }}
                       className="p-2 rounded-lg bg-white/5 hover:bg-rose-500/20 text-slate-400 hover:text-rose-300"
