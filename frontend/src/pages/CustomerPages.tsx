@@ -28,7 +28,7 @@ import { ActionModal } from '../components/modals/ActionModal';
 import { ChatDrawer } from '../components/modals/ChatDrawer';
 import { ReviewModal } from '../components/modals/ReviewModal';
 import { LeafletMap } from '../components/map/LeafletMap';
-import { submitServiceRequest } from '../lib/db';
+import { submitServiceRequest, cancelServiceRequest, updateProfileRpc } from '../lib/db';
 import { saveOfflineDraft, getOfflineDrafts, clearOfflineDraft } from '../lib/offlineQueue';
 import { useNetworkStatus } from '../hooks/useNetworkStatus';
 
@@ -267,19 +267,45 @@ export function FuelAssistPage() {
 
 export function RoadsidePage() {
   const navigate = useNavigate();
-  const { t, vehicles, selectedVehicle, setSubmittedRequest } = useApp();
+  const online = useNetworkStatus();
+  const { t, vehicles, selectedVehicle, setSubmittedRequest, addServiceHistory } = useApp();
   const [roadsideType, setRoadsideType] = useState<'breakdown' | 'tyre' | 'battery' | 'towing'>('tyre');
   const [roadsideNotes, setRoadsideNotes] = useState('');
+  const [coords, setCoords] = useState({ lat: 17.38, lng: 78.48 });
+  const [offlineMsg, setOfflineMsg] = useState('');
   const activeVehicleObj = vehicles.find((v) => v.id === selectedVehicle) || vehicles[0];
 
-  const submitRoadside = () => {
-    setSubmittedRequest({
-      id: 'FRQ-DEMO-8421',
+  const submitRoadside = async () => {
+    setOfflineMsg('');
+    if (!online) {
+      saveOfflineDraft({
+        service: roadsideType,
+        litres: null,
+        lat: coords.lat,
+        lng: coords.lng,
+        notes: roadsideNotes || undefined,
+      });
+      setOfflineMsg('Saved Offline — Not Dispatched. Will remain local until connectivity returns.');
+      return;
+    }
+
+    const res = await submitServiceRequest({
+      service: roadsideType,
+      litres: null,
+      lat: coords.lat,
+      lng: coords.lng,
+      providerId: DEMO_PROVIDERS[1].id,
+      notes: roadsideNotes || undefined,
+    });
+    const reqObj = {
+      id: res.id,
       service: `ROADSIDE · ${roadsideType.toUpperCase()}`,
       provider: DEMO_PROVIDERS[1].name,
       vehicle: activeVehicleObj?.label || 'Unassigned',
       eta: DEMO_PROVIDERS[1].etaMin,
-    });
+    };
+    setSubmittedRequest(reqObj);
+    addServiceHistory(reqObj);
     navigate('/track');
   };
 
@@ -339,6 +365,23 @@ export function RoadsidePage() {
               className="w-full px-3.5 py-2 rounded-xl bg-white/5 border border-white/10 text-xs text-white placeholder:text-slate-500"
             />
           </div>
+
+          <div className="space-y-2">
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-slate-300">Pin Location (Click map to adjust)</span>
+              <span className="font-mono text-cyan-300">
+                {coords.lat.toFixed(4)}, {coords.lng.toFixed(4)}
+              </span>
+            </div>
+            <LeafletMap
+              lat={coords.lat}
+              lng={coords.lng}
+              providerLat={17.39}
+              providerLng={78.49}
+              onSelectLocation={(lat, lng) => setCoords({ lat, lng })}
+              heightClass="h-40"
+            />
+          </div>
         </GlassCard>
 
         <GlassCard className="lg:col-span-5 p-6 flex flex-col justify-between">
@@ -369,10 +412,16 @@ export function RoadsidePage() {
               <SplitMetric prefix="₹" major="399" minor=".00" size="lg" />
             </div>
 
+            {offlineMsg && (
+              <div className="p-3 rounded-xl bg-amber-500/15 border border-amber-400/35 text-xs text-amber-200">
+                {offlineMsg}
+              </div>
+            )}
+
             <motion.button
               whileHover={{ scale: 1.01 }}
               whileTap={{ scale: 0.985 }}
-              onClick={submitRoadside}
+              onClick={() => void submitRoadside()}
               className="w-full py-3.5 rounded-xl fr-cta-gradient text-sm font-semibold text-white"
             >
               {t.submitRoadside}
@@ -524,7 +573,10 @@ export function TrackPage() {
             )}
             {!cancelled && statusIdx <= 1 && (
               <button
-                onClick={() => setCancelled(true)}
+                onClick={() => {
+                  void cancelServiceRequest(submittedRequest?.id || 'FRQ-DEMO-8421');
+                  setCancelled(true);
+                }}
                 className="px-3.5 py-2.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/30 text-xs font-medium text-rose-200 inline-flex items-center gap-1"
               >
                 <XCircle className="w-3.5 h-3.5" />
@@ -635,12 +687,13 @@ export function ProfilePage() {
             onClick={() => {
               localStorage.setItem('fr_name', profileName);
               localStorage.setItem('fr_phone', profilePhone);
+              void updateProfileRpc({ fullName: profileName, phone: profilePhone, language: lang });
               setProfileSaved(true);
               setTimeout(() => setProfileSaved(false), 2000);
             }}
             className="w-full py-2.5 rounded-xl fr-cta-gradient text-xs font-semibold text-white"
           >
-            {profileSaved ? 'Saved Locally!' : 'Save Profile Settings'}
+            {profileSaved ? 'Saved!' : 'Save Profile Settings'}
           </button>
         </GlassCard>
 

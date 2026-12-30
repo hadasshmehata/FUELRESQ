@@ -17,7 +17,9 @@ frontend/.vitest/
 frontend/.env.local
 backend/.env
 
-# OS & editor files
+# OS, build artifacts & archives
 .DS_Store
 Thumbs.db
 *.log
+*.zip
+*.tsbuildinfo

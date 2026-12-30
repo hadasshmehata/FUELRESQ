@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { MotionConfig } from 'framer-motion';
 import { describe, it, expect, beforeEach } from 'vitest';
@@ -21,6 +21,7 @@ function renderRoute(initialPath = '/') {
 describe('FUELRESQ Page-by-Page Router & Module Suite', () => {
   beforeEach(() => {
     sessionStorage.clear();
+    localStorage.clear();
   });
 
   it('1. Homepage displays only clean entry points and navigates to Fuel Assist and back', () => {
@@ -60,10 +61,13 @@ describe('FUELRESQ Page-by-Page Router & Module Suite', () => {
     fireEvent.click(screen.getByRole('button', { name: /Save Contact/i }));
     expect(screen.getByText('Kiran Rao')).toBeInTheDocument();
 
-    // Navigate to Incidents page and test Hindi
+    // Navigate to Incidents page and test Hindi + Telugu
     fireEvent.click(screen.getByRole('link', { name: /Incident Report/i }));
     fireEvent.change(screen.getByLabelText('Language'), { target: { value: 'hi' } });
     expect(screen.getByText(/सुरक्षा घटना की रिपोर्ट करें/i)).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Language'), { target: { value: 'te' } });
+    expect(screen.getByText(/భద్రతా సంఘటన నివేదించండి/i)).toBeInTheDocument();
   });
 
   it('3. Direct URL access to /supplier/history redirects to /supplier/login and returns after auth', async () => {
@@ -117,5 +121,18 @@ describe('FUELRESQ Page-by-Page Router & Module Suite', () => {
     expect(screen.getByText(/Page Not Found/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('link', { name: /Return to Homepage/i }));
     expect(screen.getByText(/Customer Mobility & Safety Services/i)).toBeInTheDocument();
+  });
+
+  it('7. Offline fuel submit saves draft without dispatching and Customer /login supports demo & reset', () => {
+    Object.defineProperty(navigator, 'onLine', { value: false, configurable: true });
+    renderRoute('/fuel');
+    fireEvent.click(screen.getByRole('button', { name: /Submit Simulated Fuel Request/i }));
+    expect(screen.getByText(/Saved Offline — Not Dispatched/i)).toBeInTheDocument();
+    Object.defineProperty(navigator, 'onLine', { value: true, configurable: true });
+    cleanup();
+    renderRoute('/login');
+    fireEvent.click(screen.getByRole('button', { name: /Use DEMO Customer/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Forgot Password\?/i }));
+    expect(screen.getByText(/password reset link simulated/i)).toBeInTheDocument();
   });
 });

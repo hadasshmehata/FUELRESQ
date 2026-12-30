@@ -1,45 +1,40 @@
-# FUELRESQ, Phase 1: database and security
+# FUELRESQ — Fuel at Your Door. Help on Your Way.
 
-**Prototype only.** All providers are DEMO and payments are simulated. Nothing dispatches fuel or help.
-Real fuel operations need authorised providers and regulatory approval (PESO and others).
+**Prototype only.** All providers are `DEMO` and payments are `SIMULATED`. Real fuel delivery remains disabled pending regulatory approvals (PESO and authorized oil marketing partnerships). In-app SOS alerts do **not** replace official emergency services (**Dial 112 in India**).
 
-## Set up
-1. Create a **new, separate** Supabase project (Mumbai region) for development.
-2. SQL Editor: run `supabase/migrations/0001_init.sql`, then `0002_hardening.sql`, then `0003_audit.sql`, each once.
-   On an existing database, back it up, run `supabase/preflight.sql` first, then only the migrations not yet run.
-3. Authentication > Users > Add user: customer@, bunk@, delivery@, mechanic@, admin@ (all `demo.test`).
-   Use strong, different passwords. Never commit them.
-4. SQL Editor: run `supabase/seed.sql`. The last result must list five accounts and roles.
+## Architecture
+- **`supabase/`** — PostgreSQL + PostGIS schema, RLS, `SECURITY DEFINER` RPCs, audit triggers (`0001_init.sql` → `0005_app_integration.sql`), and SQL/concurrency test suite.
+- **`backend/`** — Python 3.12 + FastAPI (`app/main.py`) with HS256 Supabase JWT verification, per-IP rate limiting, multilingual AI support (Gemini API + deterministic fallback), provider matching, simulated demand prediction, OSRM route/ETA estimation, and emergency guidance.
+- **`frontend/`** — React + Vite + TypeScript + Tailwind CSS + Framer Motion + Leaflet/OpenStreetMap + React Router page-by-page application (`/` homepage, `/login`, `/fuel`, `/roadside`, `/track`, `/profile`, `/safe/*`, `/supplier/*`, `/partner/*`, `/admin/*`).
 
-## Check
-`select * from nearby_providers(17.385, 78.4867, 'petrol');` shows **DEMO Fuel Point (not real)**.
-If you ran the old seed earlier, you may see a second, older demo entry.
+## Database Setup (`supabase/`)
+1. Create a **new, separate** Supabase project (Mumbai region).
+2. SQL Editor: run `0001_init.sql`, `0002_hardening.sql`, `0003_audit.sql`, `0004_audit_fixes.sql`, and `0005_app_integration.sql` in order. (On an existing DB, run `supabase/preflight.sql` first.)
+3. Authentication > Users > Add demo users (`customer@`, `bunk@`, `delivery@`, `mechanic@`, `admin@demo.test`), then run `supabase/seed.sql`.
+4. **Local Docker Test Suite:**
+   ```sh
+   sh supabase/tests/run.sh
+   ```
+   *(Never run `supabase/tests/` against a live Supabase project.)*
 
-## Keys
-Apps use only the project URL and the publishable (anon) key. Never put the secret or
-service-role key in web or mobile code, `NEXT_PUBLIC_*` / `EXPO_PUBLIC_*` variables or Git.
+## Keys & Security
+- Frontend uses **only** `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (see `frontend/.env.example`). Never expose `SUPABASE_SERVICE_ROLE_KEY` or `GEMINI_API_KEY` in frontend code or Git.
+- Backend (`backend/`) reads optional `SUPABASE_JWT_SECRET`, `GEMINI_API_KEY`, and `RATE_LIMIT_PER_MIN`.
 
-## Request workflow (call with `supabase.rpc`)
-| Step | Function | Who |
-|---|---|---|
-| Create | insert into `requests` with `provider_id` | customer |
-| Choose or change provider while submitted | `route_request` | that customer, or admin |
-| Open or close for new jobs | `set_availability` | bunk worker or mechanic |
-| Return a stuck request to the queue | `admin_release` | admin |
-| Accept | `accept_request` | that provider's bunk worker (fuel) or mechanic (roadside) |
-| Assign | `assign_request` | same manager, or admin |
-| Progress to completed | `update_request_status` | assigned delivery person or mechanic |
-| Cancel | `cancel_request` | customer, before travel starts |
-| Roles, verification | `admin_set_role`, `admin_set_verified` | admin |
+## Local Development & Testing
+- **Frontend:**
+  ```sh
+  cd frontend && npm install && npm test && npm run build && npm run dev
+  ```
+- **Backend:**
+  ```sh
+  cd backend && python -m venv .venv && .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+  .\.venv\Scripts\python.exe -m pytest -v
+  .\.venv\Scripts\python.exe -m uvicorn app.main:app --port 8000
+  ```
 
-## Quantity limit
-There is no built-in litre cap. `service_limits` holds one only when you have a real source.
-Any screen must label DEMO providers and must not show them as authorised.
-
-## Local tests (optional, needs PostgreSQL with PostGIS)
-`sh supabase/tests/run.sh` creates and deletes `fr_fresh` and `fr_upgrade` databases.
-Never run anything in `supabase/tests/` on a Supabase project.
-
-## Old requests without a quantity
-`0003` marks them `legacy_quantity = true` and leaves the quantity empty. They cannot be accepted;
-the customer can cancel them and create a new one. Admins cannot read trusted contacts.
+## Zero-Budget Free-Tier Deployment
+- **Database & Auth:** Supabase Free Tier (500 MB DB, 50K MAUs).
+- **Frontend:** Vercel or Cloudflare Pages Free Tier (`frontend/dist`).
+- **Backend:** Render or Fly.io Free Tier (`uvicorn app.main:app`).
+- **Maps & Routing:** OpenStreetMap tiles + OSRM public demo server (rate-limited; replace with self-hosted/paid routing for production).

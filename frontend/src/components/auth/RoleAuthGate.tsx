@@ -3,6 +3,7 @@ import { Lock, ShieldAlert, Loader2, LogOut, Sparkles } from 'lucide-react';
 import { GlassCard, DemoBadge } from '../ui/GlassCard';
 import { FadeSlide } from '../ui/MotionPrimitives';
 import { MODULE_TEXT, getModuleLang } from '../../i18n/moduleTranslations';
+import { supabase, isSupabaseConfigured } from '../../lib/supabase';
 
 export type PortalRole = 'supplier' | 'partner' | 'admin';
 
@@ -77,7 +78,7 @@ export function RoleAuthGate({
     );
   }
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     const cleanEmail = email.trim().toLowerCase();
@@ -89,7 +90,6 @@ export function RoleAuthGate({
       setError('Password must be at least 6 characters.');
       return;
     }
-    // Enforce role-based access: customer@demo.test cannot enter supplier/partner/admin
     if (cleanEmail.startsWith('customer@')) {
       setError(t.unauthorized);
       return;
@@ -100,15 +100,48 @@ export function RoleAuthGate({
     }
 
     setLoading(true);
-    setTimeout(() => {
-      setLoading(false);
+    try {
+      if (isSupabaseConfigured && supabase) {
+        if (mode === 'register') {
+          const { error: signUpErr } = await supabase.auth.signUp({
+            email: cleanEmail,
+            password,
+            options: { data: { full_name: fullName.trim() } },
+          });
+          if (signUpErr) throw signUpErr;
+        } else {
+          const { error: signInErr } = await supabase.auth.signInWithPassword({
+            email: cleanEmail,
+            password,
+          });
+          if (signInErr) throw signInErr;
+        }
+
+        const { data: roleData, error: roleErr } = await supabase.rpc('my_role');
+        if (roleErr) throw roleErr;
+        const allowedMap: Record<PortalRole, string[]> = {
+          supplier: ['bunk_worker'],
+          partner: ['delivery', 'mechanic'],
+          admin: ['admin'],
+        };
+        if (!allowedMap[portalRole].includes(String(roleData))) {
+          await supabase.auth.signOut();
+          setError(t.unauthorized);
+          return;
+        }
+      }
+
       onLogin({
         email: cleanEmail,
         name: fullName.trim() || DEMO_ACCOUNTS[portalRole].name,
         role: portalRole,
         extra: extra.trim() || DEMO_ACCOUNTS[portalRole].extra,
       });
-    }, 250);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Authentication failed.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   const fillDemo = () => {
@@ -138,7 +171,7 @@ export function RoleAuthGate({
           <DemoBadge label="RBAC" />
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-3">
+        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3">
           {mode === 'register' && (
             <>
               <div>

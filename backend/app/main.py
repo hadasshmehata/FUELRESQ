@@ -2,18 +2,24 @@
 
 from __future__ import annotations
 
+import base64
+import hashlib
+import hmac
+import json
 import math
 import os
-from typing import Literal, Optional
+import time
+from collections import defaultdict
+from typing import Literal
 
 import httpx
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 app = FastAPI(
     title="FUELRESQ API",
-    version="0.4.0",
+    version="0.4.1",
     description="AI-powered mobility assistance backend (Prototype: DEMO providers & SIMULATED payments).",
 )
 
@@ -24,6 +30,56 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Sliding-window per-IP rate limiter
+_RATE_BUCKETS: dict[str, list[float]] = defaultdict(list)
+
+
+def check_rate_limit(request: Request) -> None:
+    limit = int(os.getenv("RATE_LIMIT_PER_MIN", "60"))
+    if limit <= 0:
+        return
+    ip = request.client.host if request.client else "unknown"
+    now = time.time()
+    window = [t for t in _RATE_BUCKETS[ip] if now - t < 60.0]
+    if len(window) >= limit:
+        raise HTTPException(status_code=429, detail="Rate limit exceeded. Try again shortly.")
+    window.append(now)
+    _RATE_BUCKETS[ip] = window
+
+
+def _b64url_decode(segment: str) -> bytes:
+    padding = "=" * (-len(segment) % 4)
+    return base64.urlsafe_b64decode(segment + padding)
+
+
+def verify_supabase_jwt(authorization: str | None = Header(default=None)) -> dict:
+    """Verify Supabase HS256 JWT when SUPABASE_JWT_SECRET is set; allow demo mode if unset."""
+    secret = os.getenv("SUPABASE_JWT_SECRET")
+    if not secret:
+        return {"sub": "demo-anonymous", "mode": "prototype"}
+
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Missing Bearer token")
+    token = authorization.split(" ", 1)[1].strip()
+    parts = token.split(".")
+    if len(parts) != 3:
+        raise HTTPException(status_code=401, detail="Malformed JWT")
+    header_b64, payload_b64, sig_b64 = parts
+    expected_sig = hmac.new(
+        secret.encode("utf-8"),
+        f"{header_b64}.{payload_b64}".encode("utf-8"),
+        hashlib.sha256,
+    ).digest()
+    if not hmac.compare_digest(expected_sig, _b64url_decode(sig_b64)):
+        raise HTTPException(status_code=401, detail="Invalid token signature")
+    try:
+        payload = json.loads(_b64url_decode(payload_b64))
+    except Exception as exc:
+        raise HTTPException(status_code=401, detail="Invalid token payload") from exc
+    if payload.get("exp") and float(payload["exp"]) < time.time():
+        raise HTTPException(status_code=401, detail="Token expired")
+    return payload
 
 
 class SupportRequest(BaseModel):
@@ -76,11 +132,12 @@ def health():
     return {
         "status": "ok",
         "prototype_mode": True,
+        "auth_enforced": bool(os.getenv("SUPABASE_JWT_SECRET")),
         "gemini_configured": bool(os.getenv("GEMINI_API_KEY")),
     }
 
 
-@app.post("/api/ai/support")
+@app.post("/api/ai/support", dependencies=[Depends(check_rate_limit), Depends(verify_supabase_jwt)])
 async def ai_support(req: SupportRequest):
     """Multilingual AI customer support with Gemini API when configured, else deterministic fallback."""
     api_key = os.getenv("GEMINI_API_KEY")
@@ -112,6 +169,11 @@ async def ai_support(req: SupportRequest):
             "FUELRESQ सहायता: ईंधन (पेट्रोल/डीज़ल) या रोडसाइड मदद के लिए होम से सेवा चुनें। "
             "आपात स्थिति में कृपया 112 पर कॉल करें। (सिम्युलेटेड प्रोटोटाइप)"
         )
+    elif req.language == "te":
+        reply = (
+            "FUELRESQ సహాయం: ఇంధనం (పెట్రోల్/డీజిల్) లేదా రోడ్‌సైడ్ సహాయం కోసం హోమ్ నుండి సేవను ఎంచుకోండి. "
+            "అత్యవసర పరిస్థితిలో 112 కు కాల్ చేయండి. (సిమ్యులేటెడ్ ప్రోటోటైప్)"
+        )
     elif "sos" in lower or "unsafe" in lower or "emergency" in lower:
         reply = (
             "If you are in immediate danger, please dial 112 (official emergency services in India). "
@@ -130,7 +192,7 @@ async def ai_support(req: SupportRequest):
     return {"reply": reply, "source": "deterministic_fallback", "language": req.language}
 
 
-@app.post("/api/ai/match-provider")
+@app.post("/api/ai/match-provider", dependencies=[Depends(check_rate_limit), Depends(verify_supabase_jwt)])
 def match_provider(req: MatchRequest):
     """Intelligent provider matching: filters by verified, available, service, and service_radius_m."""
     eligible = []
@@ -161,7 +223,7 @@ def match_provider(req: MatchRequest):
     return {"matched": eligible[0], "candidates_count": len(eligible)}
 
 
-@app.get("/api/ai/demand-prediction")
+@app.get("/api/ai/demand-prediction", dependencies=[Depends(check_rate_limit), Depends(verify_supabase_jwt)])
 def demand_prediction(zone: str = "hyderabad-demo"):
     """Simulated hourly fuel & roadside demand forecast."""
     return {
@@ -178,7 +240,7 @@ def demand_prediction(zone: str = "hyderabad-demo"):
     }
 
 
-@app.post("/api/ai/route-eta")
+@app.post("/api/ai/route-eta", dependencies=[Depends(check_rate_limit), Depends(verify_supabase_jwt)])
 async def route_eta(req: RouteRequest):
     """Route & ETA estimation with OSRM (public demo) + clear uncertainty range."""
     dist_m = haversine_m(req.from_lat, req.from_lng, req.to_lat, req.to_lng)
@@ -213,7 +275,7 @@ async def route_eta(req: RouteRequest):
     }
 
 
-@app.post("/api/ai/emergency-advice")
+@app.post("/api/ai/emergency-advice", dependencies=[Depends(check_rate_limit), Depends(verify_supabase_jwt)])
 def emergency_advice(req: EmergencyAdviceRequest):
     """Problem-specific emergency guidance (never replaces official 112)."""
     advice_map = {

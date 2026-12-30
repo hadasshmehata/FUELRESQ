@@ -51,7 +51,22 @@ function loadSessions(): Partial<Record<PortalRole, RoleSession>> {
 }
 
 export function AppProvider({ children }: { children: ReactNode }) {
-  const [lang, setLang] = useState<LangCode>('en');
+  const [lang, setLangState] = useState<LangCode>(() => {
+    try {
+      const saved = localStorage.getItem('fr_lang') as LangCode | null;
+      return saved && saved in TRANSLATIONS ? saved : 'en';
+    } catch {
+      return 'en';
+    }
+  });
+  const setLang = (l: LangCode) => {
+    setLangState(l);
+    try {
+      localStorage.setItem('fr_lang', l);
+    } catch {
+      // ignore storage errors
+    }
+  };
   const [showIntro, setShowIntro] = useState(true);
   const [sessions, setSessions] = useState<Partial<Record<PortalRole, RoleSession>>>(loadSessions);
   const [vehicles, setVehicles] = useState<VehicleItem[]>(DEMO_VEHICLES);

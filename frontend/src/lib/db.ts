@@ -83,3 +83,67 @@ export async function cancelServiceRequest(requestId: string): Promise<void> {
     if (error) throw new Error(error.message);
   }
 }
+
+export async function updateProfileRpc(params: {
+  fullName: string;
+  phone: string;
+  language: string;
+}): Promise<void> {
+  if (isSupabaseConfigured && supabase) {
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (user) {
+      const { error } = await supabase
+        .from('profiles')
+        .update({ full_name: params.fullName, phone: params.phone, language: params.language })
+        .eq('id', user.id);
+      if (error) throw new Error(error.message);
+    }
+  }
+}
+
+export async function setAvailabilityRpc(open: boolean): Promise<void> {
+  if (isSupabaseConfigured && supabase) {
+    const { error } = await supabase.rpc('set_availability', { open });
+    if (error) throw new Error(error.message);
+  }
+}
+
+export async function acceptRequestRpc(rid: string): Promise<void> {
+  if (isSupabaseConfigured && supabase && !rid.startsWith('FRQ-DEMO-')) {
+    const { error } = await supabase.rpc('accept_request', { rid });
+    if (error) throw new Error(error.message);
+  }
+}
+
+export async function assignRequestRpc(rid: string, worker: string): Promise<void> {
+  if (isSupabaseConfigured && supabase && !rid.startsWith('FRQ-DEMO-')) {
+    const { error } = await supabase.rpc('assign_request', { rid, worker });
+    if (error) throw new Error(error.message);
+  }
+}
+
+export async function updateRequestStatusRpc(
+  rid: string,
+  next: 'en_route' | 'arrived' | 'completed'
+): Promise<void> {
+  if (isSupabaseConfigured && supabase && !rid.startsWith('FRQ-DEMO-')) {
+    const { error } = await supabase.rpc('update_request_status', { rid, next });
+    if (error) throw new Error(error.message);
+  }
+}
+
+export async function adminSetVerifiedRpc(provider: string, ok: boolean): Promise<void> {
+  if (isSupabaseConfigured && supabase && !provider.includes('...')) {
+    const { error } = await supabase.rpc('admin_set_verified', { provider, ok });
+    if (error) throw new Error(error.message);
+  }
+}
+
+export async function adminReleaseRpc(rid: string): Promise<void> {
+  if (isSupabaseConfigured && supabase && !rid.startsWith('FRQ-DEMO-')) {
+    const { error } = await supabase.rpc('admin_release', { rid });
+    if (error) throw new Error(error.message);
+  }
+}

@@ -1,7 +1,9 @@
-export type BilingualLang = 'en' | 'hi';
+export type ModuleLang = 'en' | 'hi' | 'te';
 
-export function getModuleLang(code: string): BilingualLang {
-  return code === 'hi' ? 'hi' : 'en';
+export function getModuleLang(code: string): ModuleLang {
+  if (code === 'hi') return 'hi';
+  if (code === 'te') return 'te';
+  return 'en';
 }
 
 export const MODULE_TEXT = {
@@ -195,6 +197,102 @@ export const MODULE_TEXT = {
       suspend: 'निलंबित करें',
       release: 'रिलीज़ करें',
       resolve: 'हल चिह्नित करें',
+    },
+  },
+  te: {
+    auth: {
+      loginTitle: 'సైన్ ఇన్ చేయండి',
+      registerTitle: 'ఖాతా సృష్టించండి',
+      email: 'ఇమెయిల్ చిరునామా',
+      password: 'పాస్‌వర్డ్',
+      fullName: 'పూర్తి పేరు',
+      phone: 'ఫోన్ నంబర్',
+      businessName: 'వ్యాపారం / స్టేషన్ పేరు',
+      partnerType: 'పార్ట్నర్ విభాగం',
+      signInBtn: 'సైన్ ఇన్ చేయండి',
+      registerBtn: 'నమోదు చేయండి (సిమ్యులేటెడ్)',
+      switchToRegister: 'ఖాతా లేదా? నమోదు చేయండి',
+      switchToLogin: 'ఖాతా ఉందా? సైన్ ఇన్ చేయండి',
+      demoFill: 'DEMO వివరాలు నింపండి',
+      logout: 'సైన్ అవుట్',
+      unauthorized: 'అనుమతి నిరాకరించబడింది: కస్టమర్ ఖాతాలు ఈ పోర్టల్‌ను ఉపయోగించలేవు.',
+      simNotice: 'ప్రోటోటైప్ ప్రమాణీకరణ · సిమ్యులేటెడ్ సెషన్',
+    },
+    safe: {
+      title: 'FUELRESQ సేఫ్',
+      subtitle: 'భద్రత, సమ్మతి & సంఘటన నివేదిక',
+      disclaimer:
+        'ముఖ్యమైనది: ఇన్-యాప్ SOS ఈ ప్రోటోటైప్‌లో మీ నమ్మకమైన కాంటాక్ట్స్‌కు మాత్రమే తెలియజేస్తుంది. ఇది పోలీసులకు లేదా 112 అత్యవసర సేవలకు కాల్ చేయదు.',
+      sosBtn: 'SOS పంపండి',
+      sosConfirmTitle: 'సిమ్యులేటెడ్ SOS నిర్ధారించండి',
+      sosConfirmBody:
+        'ఇది సిమ్యులేటెడ్ SOS అలర్ట్‌ను లాగ్ చేస్తుంది. అధికారిక 112 సేవలను సంప్రదించదు.',
+      sosConfirmBtn: 'సిమ్యులేటెడ్ SOS నిర్ధారించండి',
+      sosActive: 'SOS అలర్ట్ లాగ్ చేయబడింది',
+      sosReset: 'SOS రీసెట్ చేయండి',
+      call112: 'అత్యవసర సేవ (112) కు కాల్ చేయండి',
+      contactsTitle: 'నమ్మకమైన కాంటాక్ట్స్',
+      addContact: 'కాంటాక్ట్ జోడించండి',
+      editContact: 'కాంటాక్ట్ సవరించండి',
+      consentSharing: 'సమ్మతి ఆధారిత లొకేషన్ షేరింగ్',
+      journeySharing: 'సహాయ ప్రయాణ షేరింగ్',
+      autoNotify: 'రాక / ఆలస్యంపై ఆటో-నోటిఫికేషన్',
+      soloWomen: 'ఒంటరిగా ప్రయాణించే మహిళలకు ప్రాధాన్యత',
+      guidanceTitle: 'అత్యవసర రోడ్డు భద్రతా సూచనలు',
+      incidentTitle: 'భద్రతా సంఘటన నివేదించండి',
+      incidentPlaceholder: 'అనుమానాస్పద ప్రవర్తన లేదా భద్రతా సమస్యను వివరించండి (5–2000 అక్షరాలు)...',
+      submitIncident: 'నివేదిక పంపండి',
+    },
+    supplier: {
+      title: 'సప్లయర్ పోర్టల్',
+      tabs: {
+        queue: 'వచ్చే అభ్యర్థనలు',
+        profile: 'ప్రొఫైల్ & పరిధి',
+        history: 'అభ్యర్థన చరిత్ర',
+        performance: 'పనితీరు',
+      },
+      verified: 'DEMO ధృవీకరించబడింది',
+      availability: 'స్టేషన్ లభ్యత',
+      online: 'క్యూ తెరిచి ఉంది',
+      offline: 'ఆపబడింది',
+      accept: 'అంగీకరించండి',
+      reject: 'తిరస్కరించండి',
+      assign: 'పార్ట్నర్‌ను కేటాయించండి',
+      radiusLabel: 'సేవా పరిధి (మీటర్లు, FR-04)',
+      saveRadius: 'పరిధిని అప్‌డేట్ చేయండి',
+      emptyQueue: 'క్యూలో అభ్యర్థనలు లేవు.',
+    },
+    partner: {
+      title: 'అసిస్టెన్స్ పార్ట్నర్ యాప్',
+      tabs: {
+        jobs: 'కేటాయించిన పనులు',
+        profile: 'ప్రొఫైల్ & ధృవీకరణ',
+        history: 'సేవా చరిత్ర',
+        performance: 'పనితీరు',
+      },
+      availability: 'డ్యూటీ స్థితి',
+      available: 'అందుబాటులో',
+      unavailable: 'డ్యూటీలో లేరు',
+      acceptJob: 'పనిని అంగీకరించండి',
+      rejectJob: 'తిరస్కరించండి',
+      advance: 'స్థితిని ముందుకు తీసుకెళ్లండి',
+      emptyJobs: 'ప్రస్తుతం పనులు కేటాయించబడలేదు.',
+    },
+    admin: {
+      title: 'అడ్మిన్ డ్యాష్‌బోర్డ్',
+      tabs: {
+        overview: 'అవలోకనం & విశ్లేషణ',
+        customers: 'కస్టమర్లు',
+        suppliers: 'సప్లయర్లు',
+        partners: 'పార్ట్నర్లు',
+        requests: 'అభ్యర్థనలు',
+        complaints: 'ఫిర్యాదులు',
+        audit: 'ఆడిట్ లాగ్స్',
+      },
+      verify: 'ధృవీకరించండి',
+      suspend: 'సస్పెండ్ చేయండి',
+      release: 'విడుదల చేయండి',
+      resolve: 'పరిష్కరించబడింది',
     },
   },
 } as const;

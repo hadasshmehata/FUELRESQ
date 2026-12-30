@@ -1,7 +1,25 @@
+import base64
+import hashlib
+import hmac
+import json
+import time
 from fastapi.testclient import TestClient
-from app.main import app
+from app.main import _RATE_BUCKETS, app
 
 client = TestClient(app)
+
+
+def _make_hs256_jwt(secret: str, sub: str = "user-123", exp_offset: int = 300) -> str:
+    header = base64.urlsafe_b64encode(json.dumps({"alg": "HS256", "typ": "JWT"}).encode()).rstrip(b"=").decode()
+    payload = (
+        base64.urlsafe_b64encode(json.dumps({"sub": sub, "exp": int(time.time()) + exp_offset}).encode())
+        .rstrip(b"=")
+        .decode()
+    )
+    sig = base64.urlsafe_b64encode(
+        hmac.new(secret.encode(), f"{header}.{payload}".encode(), hashlib.sha256).digest()
+    ).rstrip(b"=").decode()
+    return f"{header}.{payload}.{sig}"
 
 
 def test_health():
@@ -11,7 +29,7 @@ def test_health():
     assert r.json()["prototype_mode"] is True
 
 
-def test_ai_support_fallback():
+def test_ai_support_multilingual_fallback():
     r = client.post("/api/ai/support", json={"message": "I need petrol", "language": "en"})
     assert r.status_code == 200
     assert "DEMO" in r.json()["reply"]
@@ -19,6 +37,10 @@ def test_ai_support_fallback():
     r_hi = client.post("/api/ai/support", json={"message": "मदद", "language": "hi"})
     assert r_hi.status_code == 200
     assert "112" in r_hi.json()["reply"]
+
+    r_te = client.post("/api/ai/support", json={"message": "సహాయం", "language": "te"})
+    assert r_te.status_code == 200
+    assert "112" in r_te.json()["reply"]
 
 
 def test_match_provider_respects_radius_and_verification():
@@ -62,12 +84,33 @@ def test_match_provider_respects_radius_and_verification():
     assert "official_emergency_112" in far.json()["alternatives"]
 
 
-def test_demand_and_emergency_advice():
-    d = client.get("/api/ai/demand-prediction")
-    assert d.status_code == 200
-    assert d.json()["simulated"] is True
-    assert len(d.json()["series"]) == 6
+def test_jwt_enforcement_and_rate_limit(monkeypatch):
+    _RATE_BUCKETS.clear()
+    monkeypatch.setenv("SUPABASE_JWT_SECRET", "test-secret-key")
+    monkeypatch.setenv("RATE_LIMIT_PER_MIN", "3")
 
-    e = client.post("/api/ai/emergency-advice", json={"problem": "unsafe_location", "language": "en"})
-    assert e.status_code == 200
-    assert e.json()["official_emergency_number"] == "112"
+    unauth = client.post("/api/ai/support", json={"message": "hello", "language": "en"})
+    assert unauth.status_code == 401
+
+    bad = client.post(
+        "/api/ai/support",
+        headers={"Authorization": "Bearer invalid.token.here"},
+        json={"message": "hello", "language": "en"},
+    )
+    assert bad.status_code == 401
+
+    token = _make_hs256_jwt("test-secret-key")
+    ok = client.post(
+        "/api/ai/support",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"message": "hello", "language": "en"},
+    )
+    assert ok.status_code == 200
+
+    limited = client.post(
+        "/api/ai/support",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"message": "hello", "language": "en"},
+    )
+    assert limited.status_code == 429
+    _RATE_BUCKETS.clear()

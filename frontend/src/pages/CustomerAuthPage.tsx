@@ -16,6 +16,27 @@ export function CustomerAuthPage() {
   const [fullName, setFullName] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [resetMsg, setResetMsg] = useState('');
+
+  const handleResetPassword = async () => {
+    setError('');
+    setResetMsg('');
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail.includes('@')) {
+      setError('Enter your email address first to reset your password.');
+      return;
+    }
+    if (isSupabaseConfigured && supabase) {
+      const { error: err } = await supabase.auth.resetPasswordForEmail(cleanEmail);
+      if (err) {
+        setError(err.message);
+        return;
+      }
+      setResetMsg(`Password reset email sent to ${cleanEmail}.`);
+    } else {
+      setResetMsg(`Prototype mode: password reset link simulated for ${cleanEmail}.`);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -124,6 +145,11 @@ export function CustomerAuthPage() {
                 <span>{error}</span>
               </div>
             )}
+            {resetMsg && (
+              <div className="p-2.5 rounded-xl bg-emerald-500/15 border border-emerald-400/35 text-xs text-emerald-200">
+                {resetMsg}
+              </div>
+            )}
             <button
               type="submit"
               disabled={loading}
@@ -150,9 +176,17 @@ export function CustomerAuthPage() {
             </button>
             <button
               type="button"
+              onClick={() => void handleResetPassword()}
+              className="text-xs text-slate-400 hover:text-cyan-300"
+            >
+              Forgot Password?
+            </button>
+            <button
+              type="button"
               onClick={() => {
                 setMode(mode === 'login' ? 'register' : 'login');
                 setError('');
+                setResetMsg('');
               }}
               className="text-xs text-slate-400 hover:text-white"
             >
