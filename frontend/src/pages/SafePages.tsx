@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState } from 'react';
-import { NavLink, Outlet } from 'react-router-dom';
+import { NavLink, Outlet, useParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
   ShieldAlert,
@@ -33,6 +33,8 @@ import {
   deleteTrustedContactRpc,
   fetchSafetyPrefsRpc,
   upsertSafetyPrefsRpc,
+  listMyJourneySharesRpc,
+  getPublicJourneyShareRpc,
 } from '../lib/db';
 import { isSupabaseConfigured } from '../lib/supabase';
 
@@ -462,8 +464,23 @@ export function SafeSharingPage() {
   } = useSafe();
   const [journeyCopied, setJourneyCopied] = useState(false);
   const [shareErr, setShareErr] = useState('');
+  const [prefsErr, setPrefsErr] = useState('');
   const [shareId, setShareId] = useState<string>('local-share');
   const [shareToken, setShareToken] = useState<string>(() => crypto.randomUUID());
+
+  useEffect(() => {
+    if (!isSupabaseConfigured) return;
+    void listMyJourneySharesRpc()
+      .then((shares) => {
+        const active = shares.find((sh) => !sh.revoked && Date.parse(sh.expires_at) > Date.now());
+        if (active) {
+          setShareId(active.id);
+          setShareToken(active.token);
+          setJourneyShare(true);
+        }
+      })
+      .catch(() => {});
+  }, [setJourneyShare]);
 
   const shareUrl = `${typeof window !== 'undefined' ? window.location.origin : ''}/safe/share/${shareToken}`;
 
@@ -501,10 +518,17 @@ export function SafeSharingPage() {
               icon: MapPin,
               label: s.consentSharing,
               value: liveShare,
-              toggle: () => {
+              toggle: async () => {
+                setPrefsErr('');
+                const prev = liveShare;
                 const next = !liveShare;
                 setLiveShare(next);
-                void upsertSafetyPrefsRpc({ live_share: next, auto_notify: autoNotify, solo_women_mode: soloWomenMode }).catch(() => {});
+                try {
+                  await upsertSafetyPrefsRpc({ live_share: next, auto_notify: autoNotify, solo_women_mode: soloWomenMode });
+                } catch (err) {
+                  setLiveShare(prev);
+                  setPrefsErr(err instanceof Error ? err.message : 'Unable to save preference.');
+                }
               },
             },
             { icon: Share2, label: s.journeySharing, value: journeyShare, toggle: () => void toggleJourneyShare() },
@@ -512,20 +536,34 @@ export function SafeSharingPage() {
               icon: Bell,
               label: s.autoNotify,
               value: autoNotify,
-              toggle: () => {
+              toggle: async () => {
+                setPrefsErr('');
+                const prev = autoNotify;
                 const next = !autoNotify;
                 setAutoNotify(next);
-                void upsertSafetyPrefsRpc({ live_share: liveShare, auto_notify: next, solo_women_mode: soloWomenMode }).catch(() => {});
+                try {
+                  await upsertSafetyPrefsRpc({ live_share: liveShare, auto_notify: next, solo_women_mode: soloWomenMode });
+                } catch (err) {
+                  setAutoNotify(prev);
+                  setPrefsErr(err instanceof Error ? err.message : 'Unable to save preference.');
+                }
               },
             },
             {
               icon: Lock,
               label: s.soloWomen,
               value: soloWomenMode,
-              toggle: () => {
+              toggle: async () => {
+                setPrefsErr('');
+                const prev = soloWomenMode;
                 const next = !soloWomenMode;
                 setSoloWomenMode(next);
-                void upsertSafetyPrefsRpc({ live_share: liveShare, auto_notify: autoNotify, solo_women_mode: next }).catch(() => {});
+                try {
+                  await upsertSafetyPrefsRpc({ live_share: liveShare, auto_notify: autoNotify, solo_women_mode: next });
+                } catch (err) {
+                  setSoloWomenMode(prev);
+                  setPrefsErr(err instanceof Error ? err.message : 'Unable to save preference.');
+                }
               },
             },
           ].map((row) => {
@@ -553,6 +591,12 @@ export function SafeSharingPage() {
             );
           })}
         </div>
+
+        {prefsErr && (
+          <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-400/30 text-xs text-rose-200">
+            {prefsErr}
+          </div>
+        )}
 
         {shareErr && (
           <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-400/30 text-xs text-rose-200">
@@ -670,5 +714,66 @@ export function SafeIncidentsPage() {
         ))}
       </GlassCard>
     </FadeSlide>
+  );
+}
+
+export function PublicSharePage() {
+  const { token } = useParams<{ token: string }>();
+  const [status, setStatus] = useState<'loading' | 'active' | 'inactive' | 'error'>('loading');
+  const [expiresAt, setExpiresAt] = useState<string | null>(null);
+  const [err, setErr] = useState('');
+
+  useEffect(() => {
+    if (!token) {
+      setStatus('inactive');
+      return;
+    }
+    if (!isSupabaseConfigured) {
+      setStatus('inactive');
+      return;
+    }
+    void getPublicJourneyShareRpc(token)
+      .then((res) => {
+        if (res && res.active) {
+          setStatus('active');
+          setExpiresAt(res.expires_at);
+        } else {
+          setStatus('inactive');
+        }
+      })
+      .catch((e) => {
+        setStatus('error');
+        setErr(e instanceof Error ? e.message : 'Unable to validate share token.');
+      });
+  }, [token]);
+
+  return (
+    <PageShell crumbs={[{ label: 'Home', to: '/' }, { label: 'Journey Share Verification' }]}>
+      <FadeSlide>
+        <GlassCard className="p-6 max-w-lg mx-auto space-y-3 text-xs">
+          <h1 className="text-base font-bold text-white">FUELRESQ Safe Journey Share</h1>
+          <p className="text-slate-400">
+            Privacy-protected verification: no customer identity, phone number, or private request details are exposed.
+          </p>
+          {status === 'loading' && <p className="text-cyan-300">Validating share token...</p>}
+          {status === 'active' && (
+            <div className="p-3.5 rounded-xl bg-emerald-500/15 border border-emerald-400/30 text-emerald-200">
+              Share link is <strong>ACTIVE</strong>
+              {expiresAt ? ` · Expires at ${new Date(expiresAt).toLocaleString()}` : ''}.
+            </div>
+          )}
+          {status === 'inactive' && (
+            <div className="p-3.5 rounded-xl bg-amber-500/15 border border-amber-400/30 text-amber-200">
+              This journey share link is expired, revoked, or unavailable.
+            </div>
+          )}
+          {status === 'error' && (
+            <div className="p-3.5 rounded-xl bg-rose-500/15 border border-rose-400/30 text-rose-200">
+              {err}
+            </div>
+          )}
+        </GlassCard>
+      </FadeSlide>
+    </PageShell>
   );
 }

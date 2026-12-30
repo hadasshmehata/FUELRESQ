@@ -122,7 +122,7 @@ describe('FUELRESQ Page-by-Page Router & Module Suite', () => {
     fireEvent.click(screen.getAllByRole('button', { name: /Release Stuck/i })[0]);
 
     fireEvent.click(screen.getByRole('link', { name: /Audit Logs/i }));
-    expect(screen.getByText(/release FRQ-DEMO-8421/i)).toBeInTheDocument();
+    expect(await screen.findByText(/release FRQ-DEMO-8421/i)).toBeInTheDocument();
   });
 
   it('6. Unknown routes show 404 page with Return to Homepage', () => {
@@ -230,5 +230,17 @@ describe('FUELRESQ Page-by-Page Router & Module Suite', () => {
     expect(stored.length).toBe(1);
     expect(stored[0].idempotencyKey).toBeTruthy();
     Object.defineProperty(navigator, 'onLine', { value: true, configurable: true });
+  });
+
+  it('14. PublicSharePage hides PII and Profile Service History Track button opens selected request', () => {
+    renderRoute('/safe/share/00000000-0000-0000-0000-000000000099');
+    expect(screen.getByText(/no customer identity, phone number, or private request details are exposed/i)).toBeInTheDocument();
+    expect(screen.getByText(/expired, revoked, or unavailable/i)).toBeInTheDocument();
+
+    cleanup();
+    renderRoute('/profile');
+    fireEvent.click(screen.getAllByRole('button', { name: /^Track$/i })[0]);
+    expect(screen.getByText(/FRQ-DEMO-8390/i)).toBeInTheDocument();
+    expect(sessionStorage.getItem('fr_selected_request_id')).toBe('FRQ-DEMO-8390');
   });
 });

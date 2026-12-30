@@ -14,6 +14,7 @@ import {
   assignRequestRpc,
   confirmCodPaymentRpc,
   fetchProviderAssignedRequestsRpc,
+  providerStaffListRpc,
 } from '../lib/db';
 import { isSupabaseConfigured } from '../lib/supabase';
 
@@ -163,6 +164,15 @@ export function SupplierQueuePage() {
   const t = MODULE_TEXT[getModuleLang(lang)].supplier;
   const { requests, setRequests, stationName } = useSupplier();
   const [rpcErr, setRpcErr] = useState('');
+  const [staff, setStaff] = useState<Array<{ user_id: string; full_name: string; role: string }>>([]);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured) return;
+    void providerStaffListRpc()
+      .then((rows) => setStaff(rows))
+      .catch(() => {});
+  }, []);
+
   const activeQueue = requests.filter((r) => r.status === 'submitted' || r.status === 'accepted' || (r.status === 'completed' && r.paymentMethod === 'cash' && !r.codConfirmed));
 
   const confirmCod = async (id: string) => {
@@ -224,13 +234,15 @@ export function SupplierQueuePage() {
             <h1 className="text-base font-bold text-white">{stationName}</h1>
           </div>
           <div className="flex items-center gap-2">
-            <button
-              onClick={addDemoIncoming}
-              className="px-3 py-1 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs text-cyan-300 inline-flex items-center gap-1.5"
-            >
-              <RefreshCw className="w-3 h-3" />
-              Simulate New Request
-            </button>
+            {!isSupabaseConfigured && (
+              <button
+                onClick={addDemoIncoming}
+                className="px-3 py-1 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs text-cyan-300 inline-flex items-center gap-1.5"
+              >
+                <RefreshCw className="w-3 h-3" />
+                Simulate New Request
+              </button>
+            )}
             <DemoBadge />
           </div>
         </div>
@@ -262,11 +274,25 @@ export function SupplierQueuePage() {
                   <select
                     aria-label={`Assign partner for ${req.id}`}
                     value={req.assignee}
-                    onChange={(e) => updateAssignee(req.id, e.target.value)}
+                    onChange={(e) => void updateAssignee(req.id, e.target.value)}
                     className="px-3 py-2 rounded-xl bg-[#0C1530] border border-white/10 text-xs text-white"
                   >
-                    <option value="delivery@demo.test">delivery@demo.test</option>
-                    <option value="delivery2@demo.test">delivery2@demo.test</option>
+                    {isSupabaseConfigured ? (
+                      staff.length > 0 ? (
+                        staff.map((st) => (
+                          <option key={st.user_id} value={st.user_id}>
+                            {st.full_name || st.user_id.slice(0, 8)} ({st.role})
+                          </option>
+                        ))
+                      ) : (
+                        <option value="">No provider staff found</option>
+                      )
+                    ) : (
+                      <>
+                        <option value="delivery@demo.test">delivery@demo.test</option>
+                        <option value="delivery2@demo.test">delivery2@demo.test</option>
+                      </>
+                    )}
                   </select>
                   {req.status === 'submitted' ? (
                     <>

@@ -180,3 +180,49 @@ def test_jwt_requires_exp_iss_aud_in_production(monkeypatch):
     )
     assert r3.status_code == 401
     _RATE_BUCKETS.clear()
+
+
+def test_production_match_provider_rejects_untrusted_non_demo(monkeypatch):
+    _RATE_BUCKETS.clear()
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("SUPABASE_JWT_SECRET", "prod-secret")
+    monkeypatch.setenv("SUPABASE_JWT_ISS", "https://example.supabase.co/auth/v1")
+    monkeypatch.setenv("SUPABASE_JWT_AUD", "authenticated")
+    header = base64.urlsafe_b64encode(json.dumps({"alg": "HS256"}).encode()).rstrip(b"=").decode()
+    payload = base64.urlsafe_b64encode(
+        json.dumps({
+            "sub": "u1",
+            "exp": int(time.time()) + 300,
+            "iss": "https://example.supabase.co/auth/v1",
+            "aud": "authenticated",
+        }).encode()
+    ).rstrip(b"=").decode()
+    sig = base64.urlsafe_b64encode(
+        hmac.new(b"prod-secret", f"{header}.{payload}".encode(), hashlib.sha256).digest()
+    ).rstrip(b"=").decode()
+    tok = f"{header}.{payload}.{sig}"
+    res = client.post(
+        "/api/ai/match-provider",
+        headers={"Authorization": f"Bearer {tok}"},
+        json={
+            "lat": 17.38,
+            "lng": 78.48,
+            "service": "petrol",
+            "candidates": [
+                {
+                    "id": "fake-real",
+                    "name": "Unverified Real Claim",
+                    "lat": 17.385,
+                    "lng": 78.4867,
+                    "services": ["petrol"],
+                    "verified": True,
+                    "available": True,
+                    "service_radius_m": 10000,
+                    "is_demo": False,
+                }
+            ],
+        },
+    )
+    assert res.status_code == 200
+    assert res.json()["matched"] is None
+    _RATE_BUCKETS.clear()

@@ -534,6 +534,101 @@ export async function adminListAuditLogsRpc(): Promise<Array<{ id: number; actor
   return Array.isArray(data) ? data : [];
 }
 
+export async function providerStaffListRpc(): Promise<Array<{ user_id: string; full_name: string; role: string }>> {
+  if (!isSupabaseConfigured || !supabase) return [];
+  const { data, error } = await supabase.rpc('provider_staff_list');
+  if (error) throw new Error(error.message);
+  return Array.isArray(data) ? data : [];
+}
+
+export async function updateProviderProfileRpc(pid: string, newName: string, newRadiusM: number): Promise<void> {
+  if (isSupabaseConfigured && supabase && /^[0-9a-f-]{36}$/i.test(pid)) {
+    const { error } = await supabase.rpc('update_provider_profile', {
+      pid,
+      new_name: newName,
+      new_radius_m: newRadiusM,
+    });
+    if (error) throw new Error(error.message);
+  }
+}
+
+export async function customerPaymentHistoryRpc(): Promise<
+  Array<{
+    payment_id: string;
+    request_id: string;
+    service: string;
+    method: string;
+    status: string;
+    tx_ref: string;
+    amount_paise: number;
+    created_at: string;
+    confirmed_at: string | null;
+  }>
+> {
+  if (!isSupabaseConfigured || !supabase) return [];
+  const { data, error } = await supabase.rpc('customer_payment_history');
+  if (error) throw new Error(error.message);
+  return Array.isArray(data) ? data : [];
+}
+
+export async function listMyJourneySharesRpc(): Promise<
+  Array<{ id: string; token: string; revoked: boolean; expires_at: string; created_at: string }>
+> {
+  if (!isSupabaseConfigured || !supabase) return [];
+  const { data, error } = await supabase.rpc('list_my_journey_shares');
+  if (error) throw new Error(error.message);
+  return Array.isArray(data) ? data : [];
+}
+
+export async function adminListPartnersRpc(): Promise<
+  Array<{ user_id: string; full_name: string; role: string; provider_id: string; provider_name: string; verified: boolean }>
+> {
+  if (!isSupabaseConfigured || !supabase) return [];
+  const { data, error } = await supabase.rpc('admin_list_partners');
+  if (error) throw new Error(error.message);
+  return Array.isArray(data) ? data : [];
+}
+
+export async function adminListPaymentsRpc(): Promise<
+  Array<{
+    payment_id: string;
+    request_id: string;
+    method: string;
+    status: string;
+    tx_ref: string;
+    amount_paise: number;
+    created_at: string;
+    confirmed_at: string | null;
+  }>
+> {
+  if (!isSupabaseConfigured || !supabase) return [];
+  const { data, error } = await supabase.rpc('admin_list_payments');
+  if (error) throw new Error(error.message);
+  return Array.isArray(data) ? data : [];
+}
+
+export async function adminSetRoleRpc(targetUserId: string, newRole: string): Promise<void> {
+  if (isSupabaseConfigured && supabase && /^[0-9a-f-]{36}$/i.test(targetUserId)) {
+    const { error } = await supabase.rpc('admin_set_role', { target: targetUserId, new_role: newRole });
+    if (error) throw new Error(error.message);
+  }
+}
+
+export async function fetchProfileRpc(): Promise<{ full_name: string; phone: string | null; language: string } | null> {
+  if (!isSupabaseConfigured || !supabase) return null;
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return null;
+  const { data, error } = await supabase
+    .from('profiles')
+    .select('full_name, phone, language')
+    .eq('id', user.id)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  return data as { full_name: string; phone: string | null; language: string } | null;
+}
+
 export async function requestAccountDeletionRpc(): Promise<void> {
   if (isSupabaseConfigured && supabase) {
     const { error } = await supabase.rpc('request_account_deletion');

@@ -17,6 +17,8 @@ import {
   adminListComplaintsRpc,
   adminResolveComplaintRpc,
   adminListAuditLogsRpc,
+  adminListPartnersRpc,
+  adminSetRoleRpc,
 } from '../lib/db';
 import { isSupabaseConfigured } from '../lib/supabase';
 
@@ -120,6 +122,18 @@ export function AdminLayout() {
       .catch(() => {});
     void adminListAuditLogsRpc()
       .then((rows) => setAuditEntries(rows.map((a) => `${a.created_at.slice(0, 19)} · ${a.action}`)))
+      .catch(() => {});
+    void adminListPartnersRpc()
+      .then((rows) =>
+        setPartners(
+          rows.map((p) => ({
+            email: p.full_name || p.user_id.slice(0, 8),
+            role: p.role,
+            provider: p.provider_name,
+            verified: p.verified,
+          }))
+        )
+      )
       .catch(() => {});
   }, [session]);
 
@@ -321,10 +335,15 @@ export function AdminCustomersPage() {
               <select
                 aria-label={`Role for ${c.email}`}
                 value={c.role}
-                onChange={(e) => {
+                onChange={async (e) => {
                   const role = e.target.value;
-                  setCustomers((prev) => prev.map((x) => (x.id === c.id ? { ...x, role } : x)));
-                  appendAudit(`role ${c.id} ${role}`);
+                  try {
+                    await adminSetRoleRpc(c.id, role);
+                    setCustomers((prev) => prev.map((x) => (x.id === c.id ? { ...x, role } : x)));
+                    appendAudit(`role ${c.id} ${role}`);
+                  } catch {
+                    // retain previous role on RPC error
+                  }
                 }}
                 className="px-3 py-1.5 rounded-xl bg-[#0C1530] border border-white/10 text-xs text-cyan-300"
               >
@@ -345,11 +364,13 @@ export function AdminSuppliersPage() {
   const { lang } = useApp();
   const t = MODULE_TEXT[getModuleLang(lang)].admin;
   const { suppliers, setSuppliers, appendAudit } = useAdmin();
+  const [supErr, setSupErr] = useState('');
 
   return (
     <FadeSlide>
       <GlassCard className="p-6 space-y-3">
         <h1 className="text-sm font-bold text-white">{t.tabs.suppliers}</h1>
+        {supErr && <p className="text-xs text-rose-400">{supErr}</p>}
         {suppliers.map((s) => (
           <div
             key={s.id}
@@ -360,17 +381,17 @@ export function AdminSuppliersPage() {
               <p className="text-[11px] font-mono text-slate-400">{s.id}</p>
             </div>
             <button
-              onClick={() =>
-                setSuppliers((prev) =>
-                  prev.map((x) => {
-                    if (x.id !== s.id) return x;
-                    const next = !x.verified;
-                    void adminSetVerifiedRpc(s.id, next);
-                    appendAudit(`verify ${s.id} ${next}`);
-                    return { ...x, verified: next };
-                  })
-                )
-              }
+              onClick={async () => {
+                setSupErr('');
+                const next = !s.verified;
+                try {
+                  await adminSetVerifiedRpc(s.id, next);
+                  setSuppliers((prev) => prev.map((x) => (x.id === s.id ? { ...x, verified: next } : x)));
+                  appendAudit(`verify ${s.id} ${next}`);
+                } catch (err) {
+                  setSupErr(err instanceof Error ? err.message : 'Verification update failed.');
+                }
+              }}
               className={`px-3 py-1.5 rounded-xl text-xs font-semibold border ${
                 s.verified
                   ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200'
@@ -455,12 +476,16 @@ export function AdminRequestsPage() {
               </p>
             </div>
             <button
-              onClick={() => {
-                void adminReleaseRpc(r.id);
-                setRequests((prev) =>
-                  prev.map((x) => (x.id === r.id ? { ...x, status: 'submitted', provider: 'Unassigned' } : x))
-                );
-                appendAudit(`release ${r.id} (admin_release)`);
+              onClick={async () => {
+                try {
+                  await adminReleaseRpc(r.id);
+                  setRequests((prev) =>
+                    prev.map((x) => (x.id === r.id ? { ...x, status: 'submitted', provider: 'Unassigned' } : x))
+                  );
+                  appendAudit(`release ${r.id} (admin_release)`);
+                } catch {
+                  // retain existing request state on RPC error
+                }
               }}
               className="px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs text-cyan-200 inline-flex items-center gap-1"
             >

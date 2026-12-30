@@ -6,6 +6,7 @@ import { HomePage } from './pages/HomePage';
 import { CustomerAuthPage } from './pages/CustomerAuthPage';
 import { FuelAssistPage, ProfilePage, RoadsidePage, TrackPage } from './pages/CustomerPages';
 import {
+  PublicSharePage,
   SafeContactsPage,
   SafeIncidentsPage,
   SafeLayout,
@@ -53,6 +54,7 @@ export function AppRoutes() {
         <Route path="/track" element={<TrackPage />} />
         <Route path="/profile" element={<ProfilePage />} />
 
+        <Route path="/safe/share/:token" element={<PublicSharePage />} />
         <Route path="/safe" element={<SafeLayout />}>
           <Route index element={<SafeSosPage />} />
           <Route path="contacts" element={<SafeContactsPage />} />

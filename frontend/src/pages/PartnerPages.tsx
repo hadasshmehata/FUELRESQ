@@ -7,7 +7,7 @@ import { GlassCard, DemoBadge } from '../components/ui/GlassCard';
 import { AnimatedNumber, FadeSlide } from '../components/ui/MotionPrimitives';
 import { useApp } from '../context/AppContext';
 import { getModuleLang, MODULE_TEXT } from '../i18n/moduleTranslations';
-import { updateRequestStatusRpc, confirmCodPaymentRpc, fetchProviderAssignedRequestsRpc, acceptRequestRpc, rejectRequestRpc } from '../lib/db';
+import { updateRequestStatusRpc, confirmCodPaymentRpc, fetchProviderAssignedRequestsRpc, acceptRequestRpc, rejectRequestRpc, setAvailabilityRpc } from '../lib/db';
 import { isSupabaseConfigured } from '../lib/supabase';
 
 const PARTNER_STATES = ['accepted', 'en_route', 'arrived', 'completed'] as const;
@@ -72,7 +72,15 @@ export function PartnerLayout() {
           </div>
           <div className="flex items-center gap-2">
             <button
-              onClick={() => setOnDuty(!onDuty)}
+              onClick={async () => {
+                const next = !onDuty;
+                setOnDuty(next);
+                try {
+                  await setAvailabilityRpc(next);
+                } catch {
+                  setOnDuty(!next);
+                }
+              }}
               className={`px-3 py-1 rounded-lg text-xs font-semibold border flex items-center gap-1.5 ${
                 onDuty
                   ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200'

@@ -42,6 +42,8 @@ import {
   submitRequestReviewRpc,
   fetchCustomerMyRequestsRpc,
   getRequestPaymentRpc,
+  fetchProfileRpc,
+  customerPaymentHistoryRpc,
   DiscoveredProvider,
 } from '../lib/db';
 import { calculateSimulatedQuote, isQuoteExpired } from '../lib/pricing';
@@ -769,6 +771,7 @@ export function TrackPage() {
   const [paidStatus, setPaidStatus] = useState<string | null>(null);
   const [submittedReview, setSubmittedReview] = useState<string | null>(null);
   const [myRequests, setMyRequests] = useState<Array<{ id: string; label: string; status: string }>>([]);
+  const [trackLoadErr, setTrackLoadErr] = useState('');
   const [liveQuoteInr, setLiveQuoteInr] = useState<number>(
     submittedRequest?.quoteAmountInr ?? calculateSimulatedQuote('petrol', 5).totalInr
   );
@@ -777,6 +780,7 @@ export function TrackPage() {
   useEffect(() => {
     if (!isSupabaseConfigured) return;
     let active = true;
+    const pinnedId = sessionStorage.getItem('fr_selected_request_id');
     void fetchCustomerMyRequestsRpc()
       .then((rows) => {
         if (!active || rows.length === 0) return;
@@ -787,10 +791,15 @@ export function TrackPage() {
             status: r.status,
           }))
         );
-        const target = submittedRequest && !submittedRequest.id.startsWith('FRQ-DEMO-')
-          ? rows.find((r) => r.id === submittedRequest.id) || rows[0]
-          : rows[0];
-        if (!submittedRequest || submittedRequest.id.startsWith('FRQ-DEMO-')) {
+        const requestedId = pinnedId || (submittedRequest && !submittedRequest.id.startsWith('FRQ-DEMO-') ? submittedRequest.id : null);
+        const target = requestedId ? rows.find((r) => r.id === requestedId) : rows[0];
+        if (requestedId && !target) {
+          setTrackLoadErr(`Selected request ${requestedId} was not found or is unavailable.`);
+          return;
+        }
+        if (!target) return;
+        sessionStorage.setItem('fr_selected_request_id', target.id);
+        if (!submittedRequest || submittedRequest.id.startsWith('FRQ-DEMO-') || submittedRequest.id !== target.id) {
           setSubmittedRequest({
             id: target.id,
             service: `${target.service.toUpperCase()}${target.litres ? ` · ${target.litres} L` : ''}`,
@@ -812,8 +821,8 @@ export function TrackPage() {
           setPaidStatus(target.payment_status);
         }
       })
-      .catch(() => {
-        // retain current state if unauthenticated
+      .catch((err) => {
+        if (active) setTrackLoadErr(err instanceof Error ? err.message : 'Unable to restore requests.');
       });
     return () => {
       active = false;
@@ -896,6 +905,12 @@ export function TrackPage() {
             </div>
             <DemoBadge label={isDemoReq ? 'SIMULATED GPS' : 'LIVE REQUEST'} />
           </div>
+
+          {trackLoadErr && (
+            <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-400/30 text-xs text-rose-200">
+              {trackLoadErr}
+            </div>
+          )}
 
           {myRequests.length > 1 && (
             <select
@@ -1097,15 +1112,43 @@ export function TrackPage() {
 }
 
 export function ProfilePage() {
+  const navigate = useNavigate();
   const online = useNetworkStatus();
-  const { t, lang, setLang, vehicles, setVehicles, selectedVehicle, setSelectedVehicle, serviceHistory, addServiceHistory } = useApp();
+  const { t, lang, setLang, vehicles, setVehicles, selectedVehicle, setSelectedVehicle, serviceHistory, setSubmittedRequest, addServiceHistory } = useApp();
   const [drafts, setDrafts] = useState(() => getOfflineDrafts());
   const [syncingId, setSyncingId] = useState<string | null>(null);
   const [syncErr, setSyncErr] = useState('');
   const [deletionMsg, setDeletionMsg] = useState('');
-  const [profileName, setProfileName] = useState(() => localStorage.getItem('fr_name') || 'Aarav Rao');
-  const [profilePhone, setProfilePhone] = useState(() => localStorage.getItem('fr_phone') || '+91 98480 12345');
+  const [profileName, setProfileName] = useState(() =>
+    isSupabaseConfigured ? '' : localStorage.getItem('fr_name') || 'Aarav Rao'
+  );
+  const [profilePhone, setProfilePhone] = useState(() =>
+    isSupabaseConfigured ? '' : localStorage.getItem('fr_phone') || '+91 98480 12345'
+  );
   const [profileSaved, setProfileSaved] = useState(false);
+  const [profileErr, setProfileErr] = useState('');
+  const [dbRequests, setDbRequests] = useState<Array<{ id: string; service: string; status: string; provider_name: string | null }>>([]);
+  const [dbPayments, setDbPayments] = useState<Array<{ payment_id: string; request_id: string; method: string; status: string; tx_ref: string; amount_paise: number }>>([]);
+  const [historyErr, setHistoryErr] = useState('');
+
+  useEffect(() => {
+    if (!isSupabaseConfigured) return;
+    void fetchProfileRpc()
+      .then((p) => {
+        if (p) {
+          setProfileName(p.full_name || '');
+          setProfilePhone(p.phone || '');
+          if (p.language === 'en' || p.language === 'hi' || p.language === 'te') setLang(p.language);
+        }
+      })
+      .catch((err) => setProfileErr(err instanceof Error ? err.message : 'Failed to load profile.'));
+    void fetchCustomerMyRequestsRpc()
+      .then((rows) => setDbRequests(rows))
+      .catch((err) => setHistoryErr(err instanceof Error ? err.message : 'Failed to load request history.'));
+    void customerPaymentHistoryRpc()
+      .then((rows) => setDbPayments(rows))
+      .catch(() => {});
+  }, []);
 
   const [vehicleModalOpen, setVehicleModalOpen] = useState(false);
   const [editingVehicleId, setEditingVehicleId] = useState<string | null>(null);
@@ -1180,13 +1223,21 @@ export function ProfilePage() {
               </select>
             </div>
           </div>
+          {profileErr && <p className="text-xs text-rose-400">{profileErr}</p>}
           <button
-            onClick={() => {
-              localStorage.setItem('fr_name', profileName);
-              localStorage.setItem('fr_phone', profilePhone);
-              void updateProfileRpc({ fullName: profileName, phone: profilePhone, language: lang });
-              setProfileSaved(true);
-              setTimeout(() => setProfileSaved(false), 2000);
+            onClick={async () => {
+              setProfileErr('');
+              try {
+                if (!isSupabaseConfigured) {
+                  localStorage.setItem('fr_name', profileName);
+                  localStorage.setItem('fr_phone', profilePhone);
+                }
+                await updateProfileRpc({ fullName: profileName, phone: profilePhone, language: lang });
+                setProfileSaved(true);
+                setTimeout(() => setProfileSaved(false), 2000);
+              } catch (err) {
+                setProfileErr(err instanceof Error ? err.message : 'Unable to save profile.');
+              }
             }}
             className="w-full py-2.5 rounded-xl fr-cta-gradient text-xs font-semibold text-white"
           >
@@ -1281,12 +1332,50 @@ export function ProfilePage() {
 
           <div className="pt-4 border-t border-white/10 space-y-2.5">
             <h3 className="text-sm font-bold text-white">Service History</h3>
-            {serviceHistory.map((item) => (
-              <div key={item.id} className="p-3 rounded-xl bg-white/[0.03] border border-white/10 flex justify-between text-xs">
-                <span className="text-white font-medium">{item.service} · {item.vehicle}</span>
-                <span className="font-mono text-cyan-300">{item.id}</span>
+            {historyErr && <p className="text-xs text-rose-400">{historyErr}</p>}
+            {(isSupabaseConfigured ? dbRequests : serviceHistory).map((item) => {
+              const id = item.id;
+              const label = 'service' in item ? item.service : '';
+              const statusOrVehicle = 'status' in item ? item.status : item.vehicle;
+              return (
+                <div key={id} className="p-3 rounded-xl bg-white/[0.03] border border-white/10 flex items-center justify-between gap-2 text-xs">
+                  <span className="text-white font-medium">
+                    {label} · {statusOrVehicle}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-cyan-300">{id.slice(0, 12)}</span>
+                    <button
+                      onClick={() => {
+                        sessionStorage.setItem('fr_selected_request_id', id);
+                        setSubmittedRequest({
+                          id,
+                          service: label,
+                          provider: 'provider_name' in item ? item.provider_name || 'DEMO Provider' : item.provider,
+                          vehicle: 'vehicle' in item ? item.vehicle : 'Vehicle',
+                          eta: 'Restored',
+                          mode: id.startsWith('FRQ-DEMO-') ? 'simulated' : 'supabase',
+                        });
+                        navigate('/track');
+                      }}
+                      className="px-2 py-1 rounded-lg bg-cyan-400/15 border border-cyan-400/30 text-cyan-200 font-semibold"
+                    >
+                      Track
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+            {dbPayments.length > 0 && (
+              <div className="pt-2 space-y-1.5">
+                <h4 className="text-xs font-semibold text-slate-300">Payment History</h4>
+                {dbPayments.map((p) => (
+                  <div key={p.payment_id} className="p-2.5 rounded-xl bg-white/[0.02] border border-white/10 flex justify-between text-[11px]">
+                    <span className="text-slate-300 uppercase">{p.method} · {p.status} · ₹{(p.amount_paise / 100).toFixed(2)}</span>
+                    <span className="font-mono text-cyan-300">{p.tx_ref}</span>
+                  </div>
+                ))}
               </div>
-            ))}
+            )}
           </div>
 
           {drafts.length > 0 && (
