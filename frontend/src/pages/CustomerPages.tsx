@@ -38,8 +38,12 @@ import {
   updateProfileRpc,
   fetchNearbyProviders,
   requestAccountDeletionRpc,
+  fetchRequestStateRpc,
+  submitRequestReviewRpc,
   DiscoveredProvider,
 } from '../lib/db';
+import { calculateSimulatedQuote, isQuoteExpired } from '../lib/pricing';
+import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { saveOfflineDraft, getOfflineDrafts, clearOfflineDraft } from '../lib/offlineQueue';
 import { useNetworkStatus } from '../hooks/useNetworkStatus';
 
@@ -54,15 +58,30 @@ export function FuelAssistPage() {
   const [scheduleErr, setScheduleErr] = useState('');
   const [offlineSavedMsg, setOfflineSavedMsg] = useState('');
   const [coords, setCoords] = useState({ lat: 17.38, lng: 78.48 });
+  const [locationMode, setLocationMode] = useState<'prototype_default' | 'gps_confirmed' | 'manual_pin'>('prototype_default');
   const [nearby, setNearby] = useState<DiscoveredProvider[]>([]);
+  const [providerErr, setProviderErr] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<'upi' | 'card' | 'cash'>('upi');
   const [submitting, setSubmitting] = useState(false);
+  const [quote, setQuote] = useState(() => calculateSimulatedQuote('petrol', 5));
+
+  useEffect(() => {
+    setQuote(calculateSimulatedQuote(fuelType, litres));
+  }, [fuelType, litres]);
 
   useEffect(() => {
     let active = true;
-    void fetchNearbyProviders(coords.lat, coords.lng, fuelType).then((list) => {
-      if (active) setNearby(list);
-    });
+    setProviderErr('');
+    void fetchNearbyProviders(coords.lat, coords.lng, fuelType)
+      .then((list) => {
+        if (active) setNearby(list);
+      })
+      .catch((err) => {
+        if (active) {
+          setNearby([]);
+          setProviderErr(err instanceof Error ? err.message : 'Provider lookup failed.');
+        }
+      });
     return () => {
       active = false;
     };
@@ -70,7 +89,6 @@ export function FuelAssistPage() {
 
   const matchedProvider = nearby[0] || null;
   const activeVehicleObj = vehicles.find((v) => v.id === selectedVehicle) || vehicles[0];
-  const estimatedAmount = fuelType === 'petrol' ? litres * 105 : litres * 94;
 
   const submitFuel = async () => {
     setOfflineSavedMsg('');
@@ -79,6 +97,9 @@ export function FuelAssistPage() {
       return;
     }
     setScheduleErr('');
+
+    const activeQuote = isQuoteExpired(quote) ? calculateSimulatedQuote(fuelType, litres) : quote;
+    if (activeQuote !== quote) setQuote(activeQuote);
 
     if (!online) {
       saveOfflineDraft({
@@ -93,7 +114,7 @@ export function FuelAssistPage() {
     }
 
     if (!matchedProvider) {
-      setScheduleErr('No verified DEMO provider within 10 km radius.');
+      setScheduleErr(providerErr || 'No verified DEMO provider within 10 km radius.');
       return;
     }
 
@@ -105,6 +126,11 @@ export function FuelAssistPage() {
         lat: coords.lat,
         lng: coords.lng,
         providerId: matchedProvider.id,
+        vehicleId: activeVehicleObj?.id,
+        paymentMethod,
+        quoteAmountPaise: activeQuote.totalPaise,
+        quoteExpiresAt: activeQuote.expiresAt,
+        idempotencyKey: crypto.randomUUID(),
         scheduledFor: scheduled ? scheduledAt : undefined,
       });
       const reqObj = {
@@ -112,8 +138,14 @@ export function FuelAssistPage() {
         service: `${fuelType.toUpperCase()} · ${litres} L`,
         provider: matchedProvider.name,
         vehicle: activeVehicleObj?.label || 'Unassigned',
+        vehicleId: activeVehicleObj?.id,
         eta: DEMO_PROVIDERS[0].etaMin,
-        paymentMethod: `${paymentMethod.toUpperCase()} (Simulated)`,
+        paymentMethod,
+        quoteAmountInr: activeQuote.totalInr,
+        quoteAmountPaise: activeQuote.totalPaise,
+        quoteExpiresAt: activeQuote.expiresAt,
+        mode: res.mode,
+        status: 'submitted',
         lat: coords.lat,
         lng: coords.lng,
       };
@@ -255,6 +287,7 @@ export function FuelAssistPage() {
                           lat: Number(pos.coords.latitude.toFixed(5)),
                           lng: Number(pos.coords.longitude.toFixed(5)),
                         });
+                        setLocationMode('gps_confirmed');
                         setScheduleErr('');
                       },
                       () => setScheduleErr('Location permission denied or timed out. Adjust pin manually.'),
@@ -270,12 +303,22 @@ export function FuelAssistPage() {
                 </span>
               </div>
             </div>
+            <p className="text-[11px] text-slate-400">
+              {locationMode === 'gps_confirmed'
+                ? 'GPS location confirmed.'
+                : locationMode === 'manual_pin'
+                ? 'Manual map pin selected.'
+                : 'Approximate prototype pin — click "Use Current GPS" or tap the map to confirm.'}
+            </p>
             <LeafletMap
               lat={coords.lat}
               lng={coords.lng}
-              providerLat={17.385}
-              providerLng={78.4867}
-              onSelectLocation={(lat, lng) => setCoords({ lat, lng })}
+              providerLat={matchedProvider?.lat}
+              providerLng={matchedProvider?.lng}
+              onSelectLocation={(lat, lng) => {
+                setCoords({ lat, lng });
+                setLocationMode('manual_pin');
+              }}
               heightClass="h-44"
             />
           </div>
@@ -287,7 +330,11 @@ export function FuelAssistPage() {
               Matched Provider (within 10 km)
             </p>
             <div className="mt-3">
-              {matchedProvider ? (
+              {providerErr ? (
+                <div className="p-4 rounded-2xl bg-rose-500/15 border border-rose-400/30 text-xs text-rose-200">
+                  {providerErr}
+                </div>
+              ) : matchedProvider ? (
                 <RadioOptionCard
                   selected
                   onSelect={() => {}}
@@ -340,14 +387,35 @@ export function FuelAssistPage() {
               </div>
             </div>
 
-            <div className="flex items-end justify-between">
-              <div>
-                <p className="text-[11px] font-mono uppercase tracking-wider text-slate-400">
-                  Simulated Total
-                </p>
-                <p className="text-xs text-slate-400 mt-0.5">No real charge processed</p>
+            <div className="space-y-1.5 text-xs">
+              <div className="flex justify-between text-slate-400">
+                <span>Fuel Base ({litres} L)</span>
+                <span className="font-mono text-slate-200">₹{quote.baseInr.toFixed(2)}</span>
               </div>
-              <SplitMetric prefix="₹" major={estimatedAmount} minor=".00" size="lg" />
+              <div className="flex justify-between text-slate-400">
+                <span>Delivery Fee (Est.)</span>
+                <span className="font-mono text-slate-200">₹{quote.serviceFeeInr.toFixed(2)}</span>
+              </div>
+              <div className="flex justify-between text-slate-400">
+                <span>GST (5% on fee)</span>
+                <span className="font-mono text-slate-200">₹{quote.taxInr.toFixed(2)}</span>
+              </div>
+              <div className="flex items-end justify-between pt-1.5 border-t border-white/10">
+                <div>
+                  <p className="text-[11px] font-mono uppercase tracking-wider text-slate-400">
+                    Simulated Total
+                  </p>
+                  <p className="text-[11px] text-slate-400 mt-0.5">No real charge processed</p>
+                </div>
+                <SplitMetric
+                  prefix="₹"
+                  major={Math.floor(quote.totalInr)}
+                  minor={`.${Math.round((quote.totalInr % 1) * 100)
+                    .toString()
+                    .padStart(2, '0')}`}
+                  size="lg"
+                />
+              </div>
             </div>
 
             {offlineSavedMsg && (
@@ -383,13 +451,27 @@ export function RoadsidePage() {
   const [roadsideErr, setRoadsideErr] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [nearby, setNearby] = useState<DiscoveredProvider[]>([]);
+  const [providerErr, setProviderErr] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<'upi' | 'card' | 'cash'>('upi');
+  const [quote, setQuote] = useState(() => calculateSimulatedQuote('tyre', null));
+
+  useEffect(() => {
+    setQuote(calculateSimulatedQuote(roadsideType, null));
+  }, [roadsideType]);
 
   useEffect(() => {
     let active = true;
-    void fetchNearbyProviders(coords.lat, coords.lng, roadsideType).then((list) => {
-      if (active) setNearby(list);
-    });
+    setProviderErr('');
+    void fetchNearbyProviders(coords.lat, coords.lng, roadsideType)
+      .then((list) => {
+        if (active) setNearby(list);
+      })
+      .catch((err) => {
+        if (active) {
+          setNearby([]);
+          setProviderErr(err instanceof Error ? err.message : 'Roadside provider lookup failed.');
+        }
+      });
     return () => {
       active = false;
     };
@@ -401,6 +483,9 @@ export function RoadsidePage() {
   const submitRoadside = async () => {
     setOfflineMsg('');
     setRoadsideErr('');
+    const activeQuote = isQuoteExpired(quote) ? calculateSimulatedQuote(roadsideType, null) : quote;
+    if (activeQuote !== quote) setQuote(activeQuote);
+
     if (!online) {
       saveOfflineDraft({
         service: roadsideType,
@@ -414,7 +499,7 @@ export function RoadsidePage() {
     }
 
     if (!matchedProvider) {
-      setRoadsideErr('No verified DEMO roadside partner within 10 km radius.');
+      setRoadsideErr(providerErr || 'No verified DEMO roadside partner within 10 km radius.');
       return;
     }
 
@@ -426,6 +511,11 @@ export function RoadsidePage() {
         lat: coords.lat,
         lng: coords.lng,
         providerId: matchedProvider.id,
+        vehicleId: activeVehicleObj?.id,
+        paymentMethod,
+        quoteAmountPaise: activeQuote.totalPaise,
+        quoteExpiresAt: activeQuote.expiresAt,
+        idempotencyKey: crypto.randomUUID(),
         notes: roadsideNotes || undefined,
       });
       const reqObj = {
@@ -433,8 +523,14 @@ export function RoadsidePage() {
         service: `ROADSIDE · ${roadsideType.toUpperCase()}`,
         provider: matchedProvider.name,
         vehicle: activeVehicleObj?.label || 'Unassigned',
+        vehicleId: activeVehicleObj?.id,
         eta: DEMO_PROVIDERS[1].etaMin,
-        paymentMethod: `${paymentMethod.toUpperCase()} (Simulated)`,
+        paymentMethod,
+        quoteAmountInr: activeQuote.totalInr,
+        quoteAmountPaise: activeQuote.totalPaise,
+        quoteExpiresAt: activeQuote.expiresAt,
+        mode: res.mode,
+        status: 'submitted',
         lat: coords.lat,
         lng: coords.lng,
       };
@@ -601,14 +697,31 @@ export function RoadsidePage() {
               </div>
             </div>
 
-            <div className="flex items-end justify-between">
-              <div>
-                <p className="text-[11px] font-mono uppercase tracking-wider text-slate-400">
-                  Estimated Visit Fee
-                </p>
-                <p className="text-xs text-slate-400 mt-0.5">Simulated prototype quote</p>
+            <div className="space-y-1.5 text-xs">
+              <div className="flex justify-between text-slate-400">
+                <span>Service Base ({roadsideType})</span>
+                <span className="font-mono text-slate-200">₹{quote.baseInr.toFixed(2)}</span>
               </div>
-              <SplitMetric prefix="₹" major="399" minor=".00" size="lg" />
+              <div className="flex justify-between text-slate-400">
+                <span>Visit Fee + GST (5%)</span>
+                <span className="font-mono text-slate-200">₹{(quote.serviceFeeInr + quote.taxInr).toFixed(2)}</span>
+              </div>
+              <div className="flex items-end justify-between pt-1.5 border-t border-white/10">
+                <div>
+                  <p className="text-[11px] font-mono uppercase tracking-wider text-slate-400">
+                    Estimated Total
+                  </p>
+                  <p className="text-[11px] text-slate-400 mt-0.5">Simulated prototype quote</p>
+                </div>
+                <SplitMetric
+                  prefix="₹"
+                  major={Math.floor(quote.totalInr)}
+                  minor={`.${Math.round((quote.totalInr % 1) * 100)
+                    .toString()
+                    .padStart(2, '0')}`}
+                  size="lg"
+                />
+              </div>
             </div>
 
             {roadsideErr && (
@@ -642,14 +755,64 @@ const STATUS_STEPS = ['submitted', 'accepted', 'en_route', 'arrived', 'completed
 
 export function TrackPage() {
   const { t, submittedRequest } = useApp();
+  const isDemoReq = !submittedRequest || submittedRequest.id.startsWith('FRQ-DEMO-') || submittedRequest.mode !== 'supabase';
   const [statusIdx, setStatusIdx] = useState(0);
   const [cancelled, setCancelled] = useState(false);
+  const [cancelErr, setCancelErr] = useState('');
+  const [cancelling, setCancelling] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [payOpen, setPayOpen] = useState(false);
   const [paidTx, setPaidTx] = useState<string | null>(null);
   const [paidStatus, setPaidStatus] = useState<string | null>(null);
   const [submittedReview, setSubmittedReview] = useState<string | null>(null);
+  const [liveQuoteInr, setLiveQuoteInr] = useState<number>(
+    submittedRequest?.quoteAmountInr ?? calculateSimulatedQuote('petrol', 5).totalInr
+  );
+
+  useEffect(() => {
+    if (submittedRequest?.quoteAmountInr) {
+      setLiveQuoteInr(submittedRequest.quoteAmountInr);
+    }
+  }, [submittedRequest?.quoteAmountInr]);
+
+  useEffect(() => {
+    if (!submittedRequest || isDemoReq) return;
+    let active = true;
+    const syncFromRow = (row: { status: string; quote_amount_paise?: number | null }) => {
+      if (!active) return;
+      if (row.status === 'cancelled') {
+        setCancelled(true);
+        return;
+      }
+      const idx = STATUS_STEPS.indexOf(row.status as (typeof STATUS_STEPS)[number]);
+      if (idx >= 0) setStatusIdx(idx);
+      if (row.quote_amount_paise) setLiveQuoteInr(row.quote_amount_paise / 100);
+    };
+    void fetchRequestStateRpc(submittedRequest.id)
+      .then((row) => {
+        if (row) syncFromRow(row);
+      })
+      .catch(() => {
+        // retain last known status if offline
+      });
+    if (!isSupabaseConfigured || !supabase) return;
+    const channel = supabase
+      .channel(`req-${submittedRequest.id}`)
+      .on(
+        'postgres_changes',
+        { event: 'UPDATE', schema: 'public', table: 'requests', filter: `id=eq.${submittedRequest.id}` },
+        (payload) => {
+          const next = payload.new as { status?: string; quote_amount_paise?: number | null };
+          if (next.status) syncFromRow({ status: next.status, quote_amount_paise: next.quote_amount_paise });
+        }
+      )
+      .subscribe();
+    return () => {
+      active = false;
+      void supabase?.removeChannel(channel);
+    };
+  }, [submittedRequest, isDemoReq]);
 
   return (
     <PageShell crumbs={[{ label: 'Home', to: '/' }, { label: t.tabTrack }]}>
@@ -661,19 +824,19 @@ export function TrackPage() {
               <p className="text-xs text-slate-400">
                 {submittedRequest
                   ? `${submittedRequest.id} · ${submittedRequest.provider} · ${submittedRequest.vehicle}${
-                      submittedRequest.paymentMethod ? ` · ${submittedRequest.paymentMethod}` : ''
+                      submittedRequest.paymentMethod ? ` · ${submittedRequest.paymentMethod.toUpperCase()} (Simulated)` : ''
                     }`
                   : 'DEMO Fuel Point (not real) · Prototype Route'}
               </p>
             </div>
-            <DemoBadge label="SIMULATED GPS" />
+            <DemoBadge label={isDemoReq ? 'SIMULATED GPS' : 'LIVE REQUEST'} />
           </div>
 
           <LeafletMap
             lat={submittedRequest?.lat ?? 17.38}
             lng={submittedRequest?.lng ?? 78.48}
-            providerLat={17.385}
-            providerLng={78.4867}
+            providerLat={isDemoReq ? 17.385 : undefined}
+            providerLng={isDemoReq ? 78.4867 : undefined}
             heightClass="h-56"
           />
 
@@ -682,10 +845,16 @@ export function TrackPage() {
               <Navigation className="w-4 h-4 text-cyan-300" />
               <div>
                 <p className="text-[11px] text-slate-400">
-                  {cancelled ? 'Request Cancelled' : 'Estimated Arrival (with uncertainty)'}
+                  {cancelled ? 'Request Cancelled' : isDemoReq ? 'Estimated Arrival (Simulated)' : 'Live ETA & GPS'}
                 </p>
                 <p className="text-sm font-bold text-white">
-                  {cancelled ? 'No active dispatch' : '11–16 min · ~1.1 km away'}
+                  {cancelled
+                    ? 'No active dispatch'
+                    : isDemoReq
+                    ? '11–16 min · ~1.1 km away'
+                    : statusIdx >= 2
+                    ? submittedRequest?.eta || 'En route — live ETA unavailable'
+                    : 'Live partner GPS unavailable until en_route'}
                 </p>
               </div>
             </div>
@@ -723,6 +892,11 @@ export function TrackPage() {
                 );
               })}
             </div>
+            {cancelErr && (
+              <div className="mt-4 p-3 rounded-xl bg-rose-500/15 border border-rose-400/30 text-xs text-rose-200">
+                {cancelErr}
+              </div>
+            )}
             {submittedReview && (
               <div className="mt-4 p-3 rounded-xl bg-emerald-500/10 border border-emerald-400/25 text-xs text-emerald-200">
                 {submittedReview}
@@ -750,7 +924,7 @@ export function TrackPage() {
                 {paidStatus === 'pending' ? `COD Pending: ${paidTx}` : `Paid (Sim): ${paidTx}`}
               </span>
             )}
-            {!cancelled && statusIdx < STATUS_STEPS.length - 1 && (
+            {!cancelled && isDemoReq && statusIdx < STATUS_STEPS.length - 1 && (
               <button
                 onClick={() => setStatusIdx((prev) => Math.min(STATUS_STEPS.length - 1, prev + 1))}
                 className="flex-1 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-medium text-white"
@@ -760,14 +934,23 @@ export function TrackPage() {
             )}
             {!cancelled && statusIdx <= 1 && (
               <button
-                onClick={() => {
-                  void cancelServiceRequest(submittedRequest?.id || 'FRQ-DEMO-8421');
-                  setCancelled(true);
+                disabled={cancelling}
+                onClick={async () => {
+                  setCancelErr('');
+                  setCancelling(true);
+                  try {
+                    await cancelServiceRequest(submittedRequest?.id || 'FRQ-DEMO-8421');
+                    setCancelled(true);
+                  } catch (err) {
+                    setCancelErr(err instanceof Error ? err.message : 'Unable to cancel request.');
+                  } finally {
+                    setCancelling(false);
+                  }
                 }}
-                className="px-3.5 py-2.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/30 text-xs font-medium text-rose-200 inline-flex items-center gap-1"
+                className="px-3.5 py-2.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/30 text-xs font-medium text-rose-200 inline-flex items-center gap-1 disabled:opacity-50"
               >
                 <XCircle className="w-3.5 h-3.5" />
-                {t.cancelRequest}
+                {cancelling ? 'Cancelling...' : t.cancelRequest}
               </button>
             )}
             {!cancelled && statusIdx === STATUS_STEPS.length - 1 && (
@@ -792,14 +975,19 @@ export function TrackPage() {
       <ReviewModal
         open={reviewOpen}
         onClose={() => setReviewOpen(false)}
-        onSubmit={(rating, comment) =>
-          setSubmittedReview(`Review recorded (Simulated): ${rating}/5 stars${comment ? ` — "${comment}"` : ''}`)
-        }
+        onSubmit={async (rating, comment) => {
+          if (submittedRequest && !isDemoReq) {
+            await submitRequestReviewRpc(submittedRequest.id, rating, comment);
+          }
+          setSubmittedReview(
+            `Review ${isDemoReq ? '(Simulated)' : 'saved'}: ${rating}/5 stars${comment ? ` — "${comment}"` : ''}`
+          );
+        }}
       />
       <PaymentModal
         open={payOpen}
         requestId={submittedRequest?.id || 'FRQ-DEMO-8421'}
-        amountInr={525}
+        amountInr={liveQuoteInr}
         method={
           submittedRequest?.paymentMethod === 'card' || submittedRequest?.paymentMethod === 'cash'
             ? submittedRequest.paymentMethod

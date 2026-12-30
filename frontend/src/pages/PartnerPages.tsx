@@ -1,4 +1,4 @@
-import { createContext, useContext, useState } from 'react';
+import { createContext, useContext, useEffect, useState } from 'react';
 import { Navigate, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { Navigation, Wrench, CheckCircle2, Power, History, BarChart3, LogOut } from 'lucide-react';
@@ -7,7 +7,8 @@ import { GlassCard, DemoBadge } from '../components/ui/GlassCard';
 import { AnimatedNumber, FadeSlide } from '../components/ui/MotionPrimitives';
 import { useApp } from '../context/AppContext';
 import { getModuleLang, MODULE_TEXT } from '../i18n/moduleTranslations';
-import { updateRequestStatusRpc, confirmCodPaymentRpc } from '../lib/db';
+import { updateRequestStatusRpc, confirmCodPaymentRpc, fetchProviderAssignedRequestsRpc } from '../lib/db';
+import { isSupabaseConfigured } from '../lib/supabase';
 
 const PARTNER_STATES = ['accepted', 'en_route', 'arrived', 'completed'] as const;
 
@@ -118,25 +119,53 @@ export function PartnerJobsPage() {
   const { lang } = useApp();
   const t = MODULE_TEXT[getModuleLang(lang)].partner;
   const { jobState, setJobState, step, setStep, setHistory } = usePartner();
+  const [activeJobId, setActiveJobId] = useState<string>(isSupabaseConfigured ? '' : 'FRQ-DEMO-8421');
+  const [activeJobSummary, setActiveJobSummary] = useState<string>('Petrol Assist · 5 L · 1.4 km');
   const [codRef, setCodRef] = useState<string | null>(null);
+  const [rpcErr, setRpcErr] = useState('');
+
+  useEffect(() => {
+    if (!isSupabaseConfigured) return;
+    void fetchProviderAssignedRequestsRpc()
+      .then((rows) => {
+        const first = rows[0];
+        if (first) {
+          setActiveJobId(first.id);
+          setActiveJobSummary(`${first.service.toUpperCase()}${first.litres ? ` · ${first.litres} L` : ''}`);
+          const idx = PARTNER_STATES.indexOf(first.status as (typeof PARTNER_STATES)[number]);
+          if (idx >= 0) {
+            setJobState('active');
+            setStep(idx);
+          }
+          if (first.payment_status === 'paid' && first.tx_ref) {
+            setCodRef(first.tx_ref);
+          }
+        }
+      })
+      .catch((err) => {
+        setRpcErr(err instanceof Error ? err.message : 'Unable to load assigned jobs.');
+      });
+  }, [setJobState, setStep]);
 
   const advanceStatus = async () => {
+    if (!activeJobId) return;
+    setRpcErr('');
     const next = Math.min(PARTNER_STATES.length - 1, step + 1);
     const nextStatus = PARTNER_STATES[next];
     try {
       if (nextStatus === 'en_route' || nextStatus === 'arrived' || nextStatus === 'completed') {
-        await updateRequestStatusRpc('FRQ-DEMO-8421', nextStatus);
+        await updateRequestStatusRpc(activeJobId, nextStatus);
       }
       setStep(next);
       if (next === PARTNER_STATES.length - 1) {
         setHistory((prev) =>
-          prev.some((h) => h.id === 'FRQ-DEMO-8421')
+          prev.some((h) => h.id === activeJobId)
             ? prev
-            : [{ id: 'FRQ-DEMO-8421', summary: 'petrol · 5 L', status: 'completed', payout: 250 }, ...prev]
+            : [{ id: activeJobId, summary: activeJobSummary, status: 'completed', payout: 250 }, ...prev]
         );
       }
-    } catch {
-      // preserve current step if RPC fails
+    } catch (err) {
+      setRpcErr(err instanceof Error ? err.message : 'Status update failed.');
     }
   };
 
@@ -145,15 +174,25 @@ export function PartnerJobsPage() {
       <GlassCard className="p-6 space-y-5">
         <div className="flex items-center justify-between">
           <div>
-            <h1 className="text-lg font-bold text-white">Assigned Job · #FRQ-DEMO-8421</h1>
+            <h1 className="text-lg font-bold text-white">
+              {activeJobId ? `Assigned Job · #${activeJobId}` : 'No Assigned Jobs'}
+            </h1>
             <p className="text-xs text-slate-400 mt-0.5">
               Server-enforced transitions: accepted → en_route → arrived → completed
             </p>
           </div>
-          <DemoBadge label="PARTNER SIM" />
+          <DemoBadge label={activeJobId.startsWith('FRQ-DEMO-') ? 'PARTNER SIM' : 'PARTNER LIVE'} />
         </div>
 
-        {jobState === 'declined' ? (
+        {rpcErr && (
+          <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-400/30 text-xs text-rose-200">
+            {rpcErr}
+          </div>
+        )}
+
+        {!activeJobId ? (
+          <p className="text-xs text-slate-400 py-6 text-center">{t.emptyJobs}</p>
+        ) : jobState === 'declined' ? (
           <div className="py-6 text-center space-y-3">
             <p className="text-xs text-slate-400">{t.emptyJobs}</p>
             <button
@@ -228,11 +267,12 @@ export function PartnerJobsPage() {
                   ) : (
                     <button
                       onClick={async () => {
+                        setRpcErr('');
                         try {
-                          const res = await confirmCodPaymentRpc('FRQ-DEMO-8421');
+                          const res = await confirmCodPaymentRpc(activeJobId);
                           setCodRef(res.txRef);
-                        } catch {
-                          // preserve state on error
+                        } catch (err) {
+                          setRpcErr(err instanceof Error ? err.message : 'COD confirmation failed.');
                         }
                       }}
                       className="px-3.5 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-xs font-semibold text-amber-200"

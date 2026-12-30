@@ -49,7 +49,7 @@ describe('FUELRESQ Page-by-Page Router & Module Suite', () => {
     // SOS confirmation
     fireEvent.click(screen.getByRole('button', { name: /TRIGGER SOS/i }));
     fireEvent.click(screen.getByRole('button', { name: /Confirm Simulated SOS/i }));
-    expect(await screen.findByText(/SOS Alert Logged \(Simulated\)/i)).toBeInTheDocument();
+    expect((await screen.findAllByText(/SOS Alert Logged \(Simulated\)/i)).length).toBeGreaterThan(0);
 
     // Navigate to nested Contacts page
     fireEvent.click(screen.getByRole('link', { name: /Trusted Contacts/i }));
@@ -183,7 +183,7 @@ describe('FUELRESQ Page-by-Page Router & Module Suite', () => {
     fireEvent.click(screen.getByRole('button', { name: /Advance Status/i }));
     await screen.findByText(/Job Completed \(Simulated\)/i);
     fireEvent.click(screen.getByRole('button', { name: /Confirm COD Receipt/i }));
-    expect(await screen.findByText(/COD Paid: COD-PAID-/i)).toBeInTheDocument();
+    expect(await screen.findByText(/COD Paid: DEMO-COD-SIM-/i)).toBeInTheDocument();
   });
 
   it('10. Profile vehicle edit and set default work cleanly', () => {
@@ -197,5 +197,27 @@ describe('FUELRESQ Page-by-Page Router & Module Suite', () => {
     const setDefaultButtons = screen.getAllByRole('button', { name: /Set Default/i });
     fireEvent.click(setDefaultButtons[0]);
     expect(screen.getByText(/^Default$/i)).toBeInTheDocument();
+  });
+
+  it('11. Quote pricing (base + fee + GST) and selected payment method survive checkout to TrackPage PaymentModal', async () => {
+    renderRoute('/fuel');
+    fireEvent.click(await screen.findByText(/Card \*\*\*\* 4821 \(Simulated\)/i));
+    fireEvent.click(screen.getByRole('button', { name: /Submit Simulated Fuel Request/i }));
+    await waitFor(() => expect(screen.getByText(/CARD \(Simulated\)/i)).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole('button', { name: /Simulated Checkout/i }));
+    // 5L Petrol (525) + Delivery Fee (49) + 5% GST (2.45) = 576.45 (no hardcoded 525!)
+    expect(screen.getByText(/₹576\.45/)).toBeInTheDocument();
+  });
+
+  it('12. SAFE SOS does not falsely claim contacts notified and Journey Share uses configured origin URL', async () => {
+    renderRoute('/safe');
+    fireEvent.click(screen.getByRole('button', { name: /TRIGGER SOS/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Confirm Simulated SOS/i }));
+    expect(await screen.findByText(/SMS\/Push gateway not connected/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('link', { name: /Location & Settings/i }));
+    expect(screen.queryByText(/fuelresq\.demo/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/\/safe\/share\//i)).toBeInTheDocument();
   });
 });

@@ -16,8 +16,14 @@ export interface ActiveRequest {
   service: string;
   provider: string;
   vehicle: string;
+  vehicleId?: string;
   eta: string;
-  paymentMethod?: string;
+  paymentMethod?: 'upi' | 'card' | 'cash';
+  quoteAmountInr?: number;
+  quoteAmountPaise?: number;
+  quoteExpiresAt?: string;
+  mode?: 'supabase' | 'simulated';
+  status?: string;
   lat?: number;
   lng?: number;
 }

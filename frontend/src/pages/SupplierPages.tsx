@@ -1,4 +1,4 @@
-import { createContext, useContext, useState } from 'react';
+import { createContext, useContext, useEffect, useState } from 'react';
 import { Navigate, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { Building2, CheckCircle2, Power, History, BarChart3, MapPin, RefreshCw, LogOut } from 'lucide-react';
@@ -7,7 +7,8 @@ import { GlassCard, DemoBadge } from '../components/ui/GlassCard';
 import { AnimatedNumber, FadeSlide } from '../components/ui/MotionPrimitives';
 import { useApp } from '../context/AppContext';
 import { getModuleLang, MODULE_TEXT } from '../i18n/moduleTranslations';
-import { setAvailabilityRpc, acceptRequestRpc, confirmCodPaymentRpc } from '../lib/db';
+import { setAvailabilityRpc, acceptRequestRpc, confirmCodPaymentRpc, fetchProviderAssignedRequestsRpc } from '../lib/db';
+import { isSupabaseConfigured } from '../lib/supabase';
 
 interface IncomingReq {
   id: string;
@@ -54,7 +55,32 @@ export function SupplierLayout() {
   const [available, setAvailable] = useState(true);
   const [stationName, setStationName] = useState('DEMO Fuel Point (not real)');
   const [radiusM, setRadiusM] = useState('10000');
-  const [requests, setRequests] = useState<IncomingReq[]>(INITIAL_REQUESTS);
+  const [requests, setRequests] = useState<IncomingReq[]>(isSupabaseConfigured ? [] : INITIAL_REQUESTS);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured) return;
+    void fetchProviderAssignedRequestsRpc()
+      .then((rows) => {
+        setRequests(
+          rows.map((r) => ({
+            id: r.id,
+            service: r.service,
+            litres: Number(r.litres ?? 0),
+            distanceKm: 0,
+            status: (r.status === 'accepted' || r.status === 'completed' || r.status === 'rejected'
+              ? r.status
+              : 'submitted') as IncomingReq['status'],
+            assignee: 'Assigned Staff',
+            paymentMethod: r.payment_method as IncomingReq['paymentMethod'],
+            codConfirmed: r.payment_status === 'paid',
+            codTxRef: r.tx_ref ?? undefined,
+          }))
+        );
+      })
+      .catch(() => {
+        // leave empty if unauthenticated/error
+      });
+  }, []);
 
   if (!session || session.role !== 'supplier') {
     return <Navigate to="/supplier/login" state={{ from: location }} replace />;
@@ -129,25 +155,28 @@ export function SupplierQueuePage() {
   const { lang } = useApp();
   const t = MODULE_TEXT[getModuleLang(lang)].supplier;
   const { requests, setRequests, stationName } = useSupplier();
+  const [rpcErr, setRpcErr] = useState('');
   const activeQueue = requests.filter((r) => r.status === 'submitted' || r.status === 'accepted' || (r.status === 'completed' && r.paymentMethod === 'cash' && !r.codConfirmed));
 
   const confirmCod = async (id: string) => {
+    setRpcErr('');
     try {
       const res = await confirmCodPaymentRpc(id);
       setRequests((prev) =>
         prev.map((r) => (r.id === id ? { ...r, codConfirmed: true, codTxRef: res.txRef } : r))
       );
-    } catch {
-      // preserve state on RPC error
+    } catch (err) {
+      setRpcErr(err instanceof Error ? err.message : 'COD confirmation failed.');
     }
   };
 
   const updateReq = async (id: string, status: IncomingReq['status']) => {
+    setRpcErr('');
     try {
       if (status === 'accepted') await acceptRequestRpc(id);
       setRequests((prev) => prev.map((r) => (r.id === id ? { ...r, status } : r)));
-    } catch {
-      // keep existing state on RPC error
+    } catch (err) {
+      setRpcErr(err instanceof Error ? err.message : 'Request update failed.');
     }
   };
 
@@ -188,6 +217,12 @@ export function SupplierQueuePage() {
             <DemoBadge />
           </div>
         </div>
+
+        {rpcErr && (
+          <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-400/30 text-xs text-rose-200">
+            {rpcErr}
+          </div>
+        )}
 
         {activeQueue.length === 0 ? (
           <p className="text-xs text-slate-400 py-6 text-center">{t.emptyQueue}</p>

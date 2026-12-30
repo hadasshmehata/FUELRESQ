@@ -138,3 +138,45 @@ def test_production_fail_closed(monkeypatch):
     monkeypatch.delenv("SUPABASE_JWT_SECRET", raising=False)
     r = client.post("/api/ai/support", json={"message": "hello", "language": "en"})
     assert r.status_code == 503
+
+
+def test_jwt_requires_exp_iss_aud_in_production(monkeypatch):
+    _RATE_BUCKETS.clear()
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("SUPABASE_JWT_SECRET", "prod-secret")
+    monkeypatch.delenv("SUPABASE_JWT_ISS", raising=False)
+    monkeypatch.delenv("SUPABASE_JWT_AUD", raising=False)
+    tok = _make_hs256_jwt("prod-secret")
+    # Missing iss/aud config in production -> 503
+    r = client.post(
+        "/api/ai/support",
+        headers={"Authorization": f"Bearer {tok}"},
+        json={"message": "hello", "language": "en"},
+    )
+    assert r.status_code == 503
+
+    monkeypatch.setenv("SUPABASE_JWT_ISS", "https://example.supabase.co/auth/v1")
+    monkeypatch.setenv("SUPABASE_JWT_AUD", "authenticated")
+    # Token missing iss/aud -> 401
+    r2 = client.post(
+        "/api/ai/support",
+        headers={"Authorization": f"Bearer {tok}"},
+        json={"message": "hello", "language": "en"},
+    )
+    assert r2.status_code == 401
+
+    # Token missing exp -> 401
+    header = base64.urlsafe_b64encode(json.dumps({"alg": "HS256"}).encode()).rstrip(b"=").decode()
+    payload = base64.urlsafe_b64encode(
+        json.dumps({"sub": "u1", "iss": "https://example.supabase.co/auth/v1", "aud": "authenticated"}).encode()
+    ).rstrip(b"=").decode()
+    sig = base64.urlsafe_b64encode(
+        hmac.new(b"prod-secret", f"{header}.{payload}".encode(), hashlib.sha256).digest()
+    ).rstrip(b"=").decode()
+    r3 = client.post(
+        "/api/ai/support",
+        headers={"Authorization": f"Bearer {header}.{payload}.{sig}"},
+        json={"message": "hello", "language": "en"},
+    )
+    assert r3.status_code == 401
+    _RATE_BUCKETS.clear()

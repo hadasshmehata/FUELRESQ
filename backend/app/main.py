@@ -96,12 +96,16 @@ def verify_supabase_jwt(authorization: str | None = Header(default=None)) -> dic
         payload = json.loads(_b64url_decode(payload_b64))
     except Exception as exc:
         raise HTTPException(status_code=401, detail="Invalid token payload") from exc
-    if payload.get("exp") and float(payload["exp"]) < time.time():
+    if payload.get("exp") is None:
+        raise HTTPException(status_code=401, detail="Token missing expiration")
+    if float(payload["exp"]) < time.time():
         raise HTTPException(status_code=401, detail="Token expired")
     expected_iss = os.getenv("SUPABASE_JWT_ISS")
+    expected_aud = os.getenv("SUPABASE_JWT_AUD")
+    if app_env == "production" and (not expected_iss or not expected_aud):
+        raise HTTPException(status_code=503, detail="JWT issuer/audience not configured")
     if expected_iss and payload.get("iss") != expected_iss:
         raise HTTPException(status_code=401, detail="Invalid token issuer")
-    expected_aud = os.getenv("SUPABASE_JWT_AUD")
     if expected_aud and payload.get("aud") != expected_aud:
         raise HTTPException(status_code=401, detail="Invalid token audience")
     return payload
@@ -224,9 +228,13 @@ async def ai_support(req: SupportRequest):
 
 @app.post("/api/ai/match-provider", dependencies=[Depends(check_rate_limit), Depends(verify_supabase_jwt)])
 def match_provider(req: MatchRequest):
-    """Intelligent provider matching: filters by verified, available, service, and service_radius_m."""
+    """Intelligent provider matching: filters by verified, available, service, and service_radius_m.
+    In production, untrusted frontend candidates claiming is_demo=False are rejected until DB lookup is wired."""
+    app_env = os.getenv("APP_ENV", "development").lower()
     eligible = []
     for p in req.candidates:
+        if app_env == "production" and not p.is_demo:
+            continue
         if not (p.verified and p.available and req.service in p.services):
             continue
         dist_m = haversine_m(req.lat, req.lng, p.lat, p.lng)

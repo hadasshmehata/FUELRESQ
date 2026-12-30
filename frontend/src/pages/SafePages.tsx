@@ -139,13 +139,34 @@ export function SafeSosPage() {
   const s = MODULE_TEXT[getModuleLang(lang)].safe;
   const { contacts, sosTriggered, setSosTriggered, sosTimestamp, setSosTimestamp } = useSafe();
   const [sosConfirmOpen, setSosConfirmOpen] = useState(false);
+  const [sosErr, setSosErr] = useState('');
+  const [sosLocLabel, setSosLocLabel] = useState('');
 
   const confirmSos = async () => {
+    setSosErr('');
     try {
-      await triggerSosRpc(17.385, 78.4867);
+      let lat = 0;
+      let lng = 0;
+      let locNote = 'Location unavailable (GPS permission not granted)';
+      if (typeof navigator !== 'undefined' && navigator.geolocation) {
+        try {
+          const pos = await new Promise<GeolocationPosition>((resolve, reject) =>
+            navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 5000 })
+          );
+          lat = Number(pos.coords.latitude.toFixed(5));
+          lng = Number(pos.coords.longitude.toFixed(5));
+          locNote = `GPS ${lat}, ${lng}`;
+        } catch {
+          // keep 0,0 and explicit unavailable note
+        }
+      }
+      await triggerSosRpc(lat, lng);
+      setSosLocLabel(locNote);
       setSosTriggered(true);
       setSosTimestamp(new Date().toLocaleTimeString());
-    } finally {
+      setSosConfirmOpen(false);
+    } catch (err) {
+      setSosErr(err instanceof Error ? err.message : 'Unable to log SOS alert.');
       setSosConfirmOpen(false);
     }
   };
@@ -191,9 +212,12 @@ export function SafeSosPage() {
               )}
             </motion.button>
           </div>
+          {sosErr && (
+            <p className="text-xs text-rose-300 mt-3 text-center">{sosErr}</p>
+          )}
           {sosTriggered && sosTimestamp && (
-            <p className="text-xs text-emerald-300 mt-3">
-              Simulated alert logged at {sosTimestamp} · {contacts.length} contact(s) notified
+            <p className="text-xs text-emerald-300 mt-3 text-center">
+              SOS Alert Logged (Simulated) at {sosTimestamp} · {sosLocLabel} · {contacts.length} saved contact(s) listed (SMS/Push gateway not connected — dial 112 in emergencies)
             </p>
           )}
         </div>
@@ -388,10 +412,14 @@ export function SafeSharingPage() {
     setSoloWomenMode,
   } = useSafe();
   const [journeyCopied, setJourneyCopied] = useState(false);
+  const [shareErr, setShareErr] = useState('');
   const [shareId, setShareId] = useState<string>('local-share');
   const [shareToken, setShareToken] = useState<string>(() => crypto.randomUUID());
 
+  const shareUrl = `${typeof window !== 'undefined' ? window.location.origin : ''}/safe/share/${shareToken}`;
+
   const toggleJourneyShare = async () => {
+    setShareErr('');
     if (!journeyShare) {
       try {
         const created = await createJourneyShareRpc();
@@ -399,17 +427,18 @@ export function SafeSharingPage() {
           setShareId(created.id);
           setShareToken(created.token);
         }
-      } catch {
-        // fallback to local token if unauthenticated
+        setJourneyShare(true);
+      } catch (err) {
+        setShareErr(err instanceof Error ? err.message : 'Unable to start journey sharing.');
+        setJourneyShare(false);
       }
-      setJourneyShare(true);
     } else {
       try {
         await revokeJourneyShareRpc(shareId);
-      } catch {
-        // ignore if local
+        setJourneyShare(false);
+      } catch (err) {
+        setShareErr(err instanceof Error ? err.message : 'Unable to revoke journey share.');
       }
-      setJourneyShare(false);
     }
   };
 
@@ -449,16 +478,22 @@ export function SafeSharingPage() {
           })}
         </div>
 
+        {shareErr && (
+          <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-400/30 text-xs text-rose-200">
+            {shareErr}
+          </div>
+        )}
+
         {journeyShare && (
           <div className="p-3.5 rounded-xl bg-cyan-500/10 border border-cyan-400/25 flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-mono text-cyan-200 truncate">
-              https://fuelresq.demo/safe/track/{shareToken}
+              {shareUrl}
             </span>
             <div className="flex items-center gap-2">
               <button
                 onClick={() => {
                   if (navigator.clipboard?.writeText) {
-                    void navigator.clipboard.writeText(`https://fuelresq.demo/safe/track/${shareToken}`);
+                    void navigator.clipboard.writeText(shareUrl);
                   }
                   setJourneyCopied(true);
                   setTimeout(() => setJourneyCopied(false), 1800);
@@ -469,6 +504,7 @@ export function SafeSharingPage() {
               </button>
               <button
                 onClick={async () => {
+                  setShareErr('');
                   try {
                     await revokeJourneyShareRpc(shareId);
                     const created = await createJourneyShareRpc();
@@ -477,11 +513,11 @@ export function SafeSharingPage() {
                       setShareToken(created.token);
                       return;
                     }
-                  } catch {
-                    // fallback to local token rotation
+                    setShareId('local-share');
+                    setShareToken(crypto.randomUUID());
+                  } catch (err) {
+                    setShareErr(err instanceof Error ? err.message : 'Unable to rotate share token.');
                   }
-                  setShareId('local-share');
-                  setShareToken(crypto.randomUUID());
                 }}
                 className="px-3 py-1 rounded-lg bg-rose-500/15 border border-rose-400/30 text-xs font-semibold text-rose-200"
               >

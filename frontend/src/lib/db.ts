@@ -33,16 +33,17 @@ export async function fetchNearbyProviders(
       wanted: service,
       radius_m: 10000,
     });
-    if (!error && Array.isArray(data)) {
-      return data.map((row) => ({
-        id: row.id,
-        name: row.name,
-        distanceM: Math.round(row.distance_m),
-        lat: row.provider_lat,
-        lng: row.provider_lng,
-        isDemo: row.is_demo,
-      }));
+    if (error) {
+      throw new Error(`Provider lookup failed: ${error.message}`);
     }
+    return (Array.isArray(data) ? data : []).map((row) => ({
+      id: row.id,
+      name: row.name,
+      distanceM: Math.round(row.distance_m),
+      lat: row.provider_lat,
+      lng: row.provider_lng,
+      isDemo: row.is_demo,
+    }));
   }
 
   return DEMO_PROVIDERS.filter((p: DemoProvider) => p.services.includes(service))
@@ -71,9 +72,14 @@ export async function submitServiceRequest(params: {
   lng: number;
   providerId: string;
   vehicleId?: string;
+  paymentMethod?: 'upi' | 'card' | 'cash';
+  quoteAmountPaise?: number;
+  quoteExpiresAt?: string;
+  idempotencyKey?: string;
   scheduledFor?: string;
   notes?: string;
 }): Promise<{ id: string; mode: 'supabase' | 'simulated' }> {
+  const isUuid = (v?: string) => Boolean(v && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v));
   if (isSupabaseConfigured && supabase) {
     const { data, error } = await supabase
       .from('requests')
@@ -82,7 +88,11 @@ export async function submitServiceRequest(params: {
         litres: params.litres,
         location: `POINT(${params.lng} ${params.lat})`,
         provider_id: params.providerId,
-        vehicle_id: params.vehicleId || null,
+        vehicle_id: isUuid(params.vehicleId) ? params.vehicleId : null,
+        payment_method: params.paymentMethod ?? 'upi',
+        quote_amount_paise: params.quoteAmountPaise ?? null,
+        quote_expires_at: params.quoteExpiresAt ?? null,
+        idempotency_key: params.idempotencyKey ?? null,
         scheduled_for: params.scheduledFor || null,
         notes: params.notes || null,
       })
@@ -225,17 +235,23 @@ export async function createSimulatedPaymentRpc(
   };
 }
 
-export async function confirmCodPaymentRpc(rid: string): Promise<{ txRef: string; status: string; confirmedAt: string }> {
-  if (isSupabaseConfigured && supabase && !rid.startsWith('FRQ-DEMO-')) {
+export async function confirmCodPaymentRpc(
+  rid: string
+): Promise<{ txRef: string; status: string; confirmedAt: string; simulated: boolean }> {
+  if (isSupabaseConfigured && supabase) {
+    if (rid.startsWith('FRQ-DEMO-')) {
+      throw new Error('Cannot confirm real COD payment on a DEMO request ID.');
+    }
     const { data, error } = await supabase.rpc('confirm_cod_payment', { rid }).single();
     if (error) throw new Error(error.message);
     const row = data as { tx_ref: string; status: string; confirmed_at: string };
-    return { txRef: row.tx_ref, status: row.status, confirmedAt: row.confirmed_at };
+    return { txRef: row.tx_ref, status: row.status, confirmedAt: row.confirmed_at, simulated: false };
   }
   return {
-    txRef: `COD-PAID-${Date.now().toString(36).toUpperCase()}`,
-    status: 'paid',
+    txRef: `DEMO-COD-SIM-${Date.now().toString(36).toUpperCase()}`,
+    status: 'simulated_paid',
     confirmedAt: new Date().toISOString(),
+    simulated: true,
   };
 }
 
@@ -244,19 +260,94 @@ export async function createJourneyShareRpc(rid?: string): Promise<{ id: string;
     const {
       data: { user },
     } = await supabase.auth.getUser();
-    if (!user) return null;
-    const token = crypto.randomUUID().replace(/-/g, '') + crypto.randomUUID().replace(/-/g, '').slice(0, 8);
+    if (!user) throw new Error('Sign in required to create a journey share link.');
     const { data, error } = await supabase
       .from('journey_shares')
       .insert({
-        customer_id: user.id,
         request_id: rid && !rid.startsWith('FRQ-DEMO-') ? rid : null,
-        token,
       })
       .select('id, token')
       .single();
     if (error) throw new Error(error.message);
     return data as { id: string; token: string };
+  }
+  return null;
+}
+
+export async function fetchRequestStateRpc(rid: string): Promise<{
+  id: string;
+  status: string;
+  service: string;
+  payment_method: string;
+  quote_amount_paise: number | null;
+  updated_at?: string;
+} | null> {
+  if (isSupabaseConfigured && supabase && !rid.startsWith('FRQ-DEMO-')) {
+    const { data, error } = await supabase
+      .from('requests')
+      .select('id, status, service, payment_method, quote_amount_paise')
+      .eq('id', rid)
+      .single();
+    if (error) throw new Error(error.message);
+    return data as {
+      id: string;
+      status: string;
+      service: string;
+      payment_method: string;
+      quote_amount_paise: number | null;
+    };
+  }
+  return null;
+}
+
+export async function submitRequestReviewRpc(rid: string, stars: number, body?: string): Promise<void> {
+  if (isSupabaseConfigured && supabase && !rid.startsWith('FRQ-DEMO-')) {
+    const { error } = await supabase.rpc('submit_request_review', {
+      rid,
+      stars,
+      body: body ?? null,
+    });
+    if (error) throw new Error(error.message);
+  }
+}
+
+export async function fetchProviderAssignedRequestsRpc(): Promise<
+  Array<{
+    id: string;
+    service: string;
+    litres: number | null;
+    status: string;
+    payment_method: string;
+    quote_amount_paise: number | null;
+    payment_status: string | null;
+    tx_ref: string | null;
+    created_at: string;
+  }>
+> {
+  if (isSupabaseConfigured && supabase) {
+    const { data, error } = await supabase.rpc('provider_assigned_requests');
+    if (error) throw new Error(error.message);
+    return Array.isArray(data) ? data : [];
+  }
+  return [];
+}
+
+export async function setDefaultVehicleRpc(vid: string): Promise<void> {
+  if (isSupabaseConfigured && supabase && /^[0-9a-f-]{36}$/i.test(vid)) {
+    const { error } = await supabase.rpc('set_default_vehicle', { vid });
+    if (error) throw new Error(error.message);
+  }
+}
+
+export async function getPublicJourneyShareRpc(
+  shareToken: string
+): Promise<{ active: boolean; expires_at: string } | null> {
+  if (isSupabaseConfigured && supabase) {
+    const { data, error } = await supabase
+      .rpc('get_public_journey_share', { share_token: shareToken })
+      .single();
+    if (error) throw new Error(error.message);
+    return data as { active: boolean; expires_at: string };
   }
   return null;
 }
