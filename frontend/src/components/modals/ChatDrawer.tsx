@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Send, X, ShieldCheck } from 'lucide-react';
 import { FR_EASE } from '../ui/MotionPrimitives';
+import { sendChatMessageRpc } from '../../lib/db';
 
 interface ChatMsg {
   id: number;
@@ -13,13 +14,16 @@ interface ChatMsg {
 export function ChatDrawer({
   open,
   partnerName,
+  requestId = 'FRQ-DEMO-8421',
   onClose,
 }: {
   open: boolean;
   partnerName: string;
+  requestId?: string;
   onClose: () => void;
 }) {
   const [input, setInput] = useState('');
+  const [chatErr, setChatErr] = useState('');
   const [messages, setMessages] = useState<ChatMsg[]>([
     {
       id: 1,
@@ -29,21 +33,27 @@ export function ChatDrawer({
     },
   ]);
 
-  const sendMsg = () => {
+  const sendMsg = async () => {
     const trimmed = input.trim();
     if (!trimmed) return;
-    const nextId = Date.now();
-    setMessages((prev) => [
-      ...prev,
-      { id: nextId, sender: 'customer', text: trimmed, time: 'Just now' },
-      {
-        id: nextId + 1,
-        sender: 'partner',
-        text: 'Received (Simulated): Thanks for the update, continuing toward your location.',
-        time: 'Just now',
-      },
-    ]);
-    setInput('');
+    setChatErr('');
+    try {
+      await sendChatMessageRpc(requestId, trimmed);
+      const nextId = Date.now();
+      setMessages((prev) => [
+        ...prev,
+        { id: nextId, sender: 'customer', text: trimmed, time: 'Just now' },
+        {
+          id: nextId + 1,
+          sender: 'partner',
+          text: 'Received (Simulated): Thanks for the update, continuing toward your location.',
+          time: 'Just now',
+        },
+      ]);
+      setInput('');
+    } catch (err) {
+      setChatErr(err instanceof Error ? err.message : 'Failed to send message.');
+    }
   };
 
   return (
@@ -106,10 +116,12 @@ export function ChatDrawer({
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                sendMsg();
+                void sendMsg();
               }}
-              className="p-3 border-t border-white/10 flex items-center gap-2"
+              className="p-3 border-t border-white/10 space-y-2"
             >
+              {chatErr && <p className="text-[11px] text-rose-400">{chatErr}</p>}
+              <div className="flex items-center gap-2">
               <input
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
@@ -123,6 +135,7 @@ export function ChatDrawer({
               >
                 <Send className="w-4 h-4" />
               </button>
+              </div>
             </form>
           </motion.div>
         </motion.div>

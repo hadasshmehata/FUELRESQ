@@ -43,13 +43,13 @@ describe('FUELRESQ Page-by-Page Router & Module Suite', () => {
     expect(screen.getByText(/Customer Mobility & Safety Services/i)).toBeInTheDocument();
   });
 
-  it('2. FUELRESQ SAFE dedicated layout & nested pages work (SOS, contacts, sharing, incidents, Hindi)', () => {
+  it('2. FUELRESQ SAFE dedicated layout & nested pages work (SOS, contacts, sharing, incidents, Hindi)', async () => {
     renderRoute('/safe');
 
     // SOS confirmation
     fireEvent.click(screen.getByRole('button', { name: /TRIGGER SOS/i }));
     fireEvent.click(screen.getByRole('button', { name: /Confirm Simulated SOS/i }));
-    expect(screen.getByText(/SOS Alert Logged \(Simulated\)/i)).toBeInTheDocument();
+    expect(await screen.findByText(/SOS Alert Logged \(Simulated\)/i)).toBeInTheDocument();
 
     // Navigate to nested Contacts page
     fireEvent.click(screen.getByRole('link', { name: /Trusted Contacts/i }));
@@ -95,9 +95,11 @@ describe('FUELRESQ Page-by-Page Router & Module Suite', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Accept Job/i }));
     fireEvent.click(screen.getByRole('button', { name: /Advance Status/i }));
+    await screen.findByText(/Status: en_route/i);
     fireEvent.click(screen.getByRole('button', { name: /Advance Status/i }));
+    await screen.findByText(/Status: arrived/i);
     fireEvent.click(screen.getByRole('button', { name: /Advance Status/i }));
-    expect(screen.getByText(/Job Completed \(Simulated\)/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Job Completed \(Simulated\)/i)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('link', { name: /Service History/i }));
     expect(screen.getByText(/FRQ-DEMO-8421/i)).toBeInTheDocument();

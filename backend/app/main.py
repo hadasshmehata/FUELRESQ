@@ -41,6 +41,11 @@ def check_rate_limit(request: Request) -> None:
         return
     ip = request.client.host if request.client else "unknown"
     now = time.time()
+    # Prune stale IP buckets periodically to prevent unbounded memory growth
+    if len(_RATE_BUCKETS) > 1000:
+        stale = [k for k, ts in _RATE_BUCKETS.items() if not ts or now - ts[-1] >= 60.0]
+        for k in stale:
+            del _RATE_BUCKETS[k]
     window = [t for t in _RATE_BUCKETS[ip] if now - t < 60.0]
     if len(window) >= limit:
         raise HTTPException(status_code=429, detail="Rate limit exceeded. Try again shortly.")
@@ -66,6 +71,12 @@ def verify_supabase_jwt(authorization: str | None = Header(default=None)) -> dic
     if len(parts) != 3:
         raise HTTPException(status_code=401, detail="Malformed JWT")
     header_b64, payload_b64, sig_b64 = parts
+    try:
+        header = json.loads(_b64url_decode(header_b64))
+    except Exception as exc:
+        raise HTTPException(status_code=401, detail="Invalid token header") from exc
+    if header.get("alg") != "HS256":
+        raise HTTPException(status_code=401, detail="Unsupported JWT algorithm")
     expected_sig = hmac.new(
         secret.encode("utf-8"),
         f"{header_b64}.{payload_b64}".encode("utf-8"),

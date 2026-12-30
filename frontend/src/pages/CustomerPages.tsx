@@ -54,6 +54,7 @@ export function FuelAssistPage() {
   const [coords, setCoords] = useState({ lat: 17.38, lng: 78.48 });
   const [nearby, setNearby] = useState<DiscoveredProvider[]>([]);
   const [paymentMethod, setPaymentMethod] = useState<'upi' | 'card' | 'cash'>('upi');
+  const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -94,25 +95,34 @@ export function FuelAssistPage() {
       return;
     }
 
-    const res = await submitServiceRequest({
-      service: fuelType,
-      litres,
-      lat: coords.lat,
-      lng: coords.lng,
-      providerId: matchedProvider.id,
-      scheduledFor: scheduled ? scheduledAt : undefined,
-    });
-    const reqObj = {
-      id: res.id,
-      service: `${fuelType.toUpperCase()} · ${litres} L`,
-      provider: matchedProvider.name,
-      vehicle: activeVehicleObj?.label || 'Unassigned',
-      eta: DEMO_PROVIDERS[0].etaMin,
-      paymentMethod: `${paymentMethod.toUpperCase()} (Simulated)`,
-    };
-    setSubmittedRequest(reqObj);
-    addServiceHistory(reqObj);
-    navigate('/track');
+    setSubmitting(true);
+    try {
+      const res = await submitServiceRequest({
+        service: fuelType,
+        litres,
+        lat: coords.lat,
+        lng: coords.lng,
+        providerId: matchedProvider.id,
+        scheduledFor: scheduled ? scheduledAt : undefined,
+      });
+      const reqObj = {
+        id: res.id,
+        service: `${fuelType.toUpperCase()} · ${litres} L`,
+        provider: matchedProvider.name,
+        vehicle: activeVehicleObj?.label || 'Unassigned',
+        eta: DEMO_PROVIDERS[0].etaMin,
+        paymentMethod: `${paymentMethod.toUpperCase()} (Simulated)`,
+        lat: coords.lat,
+        lng: coords.lng,
+      };
+      setSubmittedRequest(reqObj);
+      addServiceHistory(reqObj);
+      navigate('/track');
+    } catch (err) {
+      setScheduleErr(err instanceof Error ? err.message : 'Unable to submit fuel request.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -322,10 +332,11 @@ export function FuelAssistPage() {
             <motion.button
               whileHover={{ scale: 1.01 }}
               whileTap={{ scale: 0.985 }}
+              disabled={submitting}
               onClick={() => void submitFuel()}
-              className="w-full py-3.5 rounded-xl fr-cta-gradient text-sm font-semibold text-white"
+              className="w-full py-3.5 rounded-xl fr-cta-gradient text-sm font-semibold text-white disabled:opacity-60"
             >
-              {t.submitFuel}
+              {submitting ? 'Submitting...' : t.submitFuel}
             </motion.button>
           </div>
         </GlassCard>
@@ -342,11 +353,27 @@ export function RoadsidePage() {
   const [roadsideNotes, setRoadsideNotes] = useState('');
   const [coords, setCoords] = useState({ lat: 17.38, lng: 78.48 });
   const [offlineMsg, setOfflineMsg] = useState('');
+  const [roadsideErr, setRoadsideErr] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [nearby, setNearby] = useState<DiscoveredProvider[]>([]);
   const [paymentMethod, setPaymentMethod] = useState<'upi' | 'card' | 'cash'>('upi');
+
+  useEffect(() => {
+    let active = true;
+    void fetchNearbyProviders(coords.lat, coords.lng, roadsideType).then((list) => {
+      if (active) setNearby(list);
+    });
+    return () => {
+      active = false;
+    };
+  }, [coords.lat, coords.lng, roadsideType]);
+
+  const matchedProvider = nearby[0] || null;
   const activeVehicleObj = vehicles.find((v) => v.id === selectedVehicle) || vehicles[0];
 
   const submitRoadside = async () => {
     setOfflineMsg('');
+    setRoadsideErr('');
     if (!online) {
       saveOfflineDraft({
         service: roadsideType,
@@ -359,25 +386,39 @@ export function RoadsidePage() {
       return;
     }
 
-    const res = await submitServiceRequest({
-      service: roadsideType,
-      litres: null,
-      lat: coords.lat,
-      lng: coords.lng,
-      providerId: DEMO_PROVIDERS[1].id,
-      notes: roadsideNotes || undefined,
-    });
-    const reqObj = {
-      id: res.id,
-      service: `ROADSIDE · ${roadsideType.toUpperCase()}`,
-      provider: DEMO_PROVIDERS[1].name,
-      vehicle: activeVehicleObj?.label || 'Unassigned',
-      eta: DEMO_PROVIDERS[1].etaMin,
-      paymentMethod: `${paymentMethod.toUpperCase()} (Simulated)`,
-    };
-    setSubmittedRequest(reqObj);
-    addServiceHistory(reqObj);
-    navigate('/track');
+    if (!matchedProvider) {
+      setRoadsideErr('No verified DEMO roadside partner within 10 km radius.');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const res = await submitServiceRequest({
+        service: roadsideType,
+        litres: null,
+        lat: coords.lat,
+        lng: coords.lng,
+        providerId: matchedProvider.id,
+        notes: roadsideNotes || undefined,
+      });
+      const reqObj = {
+        id: res.id,
+        service: `ROADSIDE · ${roadsideType.toUpperCase()}`,
+        provider: matchedProvider.name,
+        vehicle: activeVehicleObj?.label || 'Unassigned',
+        eta: DEMO_PROVIDERS[1].etaMin,
+        paymentMethod: `${paymentMethod.toUpperCase()} (Simulated)`,
+        lat: coords.lat,
+        lng: coords.lng,
+      };
+      setSubmittedRequest(reqObj);
+      addServiceHistory(reqObj);
+      navigate('/track');
+    } catch (err) {
+      setRoadsideErr(err instanceof Error ? err.message : 'Unable to submit roadside request.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -461,14 +502,20 @@ export function RoadsidePage() {
               Nearby Roadside Partner
             </p>
             <div className="mt-3">
-              <RadioOptionCard
-                selected
-                onSelect={() => {}}
-                icon={<Wrench className="w-5 h-5" />}
-                title={DEMO_PROVIDERS[1].name}
-                subtitle={`${DEMO_PROVIDERS[1].distanceKm} km · ETA ${DEMO_PROVIDERS[1].etaMin}`}
-                badge="DEMO"
-              />
+              {matchedProvider ? (
+                <RadioOptionCard
+                  selected
+                  onSelect={() => {}}
+                  icon={<Wrench className="w-5 h-5" />}
+                  title={matchedProvider.name}
+                  subtitle={`${(matchedProvider.distanceM / 1000).toFixed(1)} km · ETA ${DEMO_PROVIDERS[1].etaMin}`}
+                  badge="DEMO"
+                />
+              ) : (
+                <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-400/30 text-xs text-amber-200">
+                  No verified DEMO roadside partner within 10 km. For emergencies, dial <strong>112</strong>.
+                </div>
+              )}
             </div>
           </div>
 
@@ -512,6 +559,11 @@ export function RoadsidePage() {
               <SplitMetric prefix="₹" major="399" minor=".00" size="lg" />
             </div>
 
+            {roadsideErr && (
+              <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-400/35 text-xs text-rose-200">
+                {roadsideErr}
+              </div>
+            )}
             {offlineMsg && (
               <div className="p-3 rounded-xl bg-amber-500/15 border border-amber-400/35 text-xs text-amber-200">
                 {offlineMsg}
@@ -521,10 +573,11 @@ export function RoadsidePage() {
             <motion.button
               whileHover={{ scale: 1.01 }}
               whileTap={{ scale: 0.985 }}
+              disabled={submitting}
               onClick={() => void submitRoadside()}
-              className="w-full py-3.5 rounded-xl fr-cta-gradient text-sm font-semibold text-white"
+              className="w-full py-3.5 rounded-xl fr-cta-gradient text-sm font-semibold text-white disabled:opacity-60"
             >
-              {t.submitRoadside}
+              {submitting ? 'Submitting...' : t.submitRoadside}
             </motion.button>
           </div>
         </GlassCard>
@@ -562,8 +615,8 @@ export function TrackPage() {
           </div>
 
           <LeafletMap
-            lat={17.38}
-            lng={78.48}
+            lat={submittedRequest?.lat ?? 17.38}
+            lng={submittedRequest?.lng ?? 78.48}
             providerLat={17.385}
             providerLng={78.4867}
             heightClass="h-56"
@@ -659,6 +712,7 @@ export function TrackPage() {
       <ChatDrawer
         open={chatOpen}
         partnerName={submittedRequest?.provider || 'DEMO Partner'}
+        requestId={submittedRequest?.id || 'FRQ-DEMO-8421'}
         onClose={() => setChatOpen(false)}
       />
       <ReviewModal
@@ -676,6 +730,8 @@ export function ProfilePage() {
   const online = useNetworkStatus();
   const { t, lang, setLang, vehicles, setVehicles, selectedVehicle, setSelectedVehicle, serviceHistory, addServiceHistory } = useApp();
   const [drafts, setDrafts] = useState(() => getOfflineDrafts());
+  const [syncingId, setSyncingId] = useState<string | null>(null);
+  const [syncErr, setSyncErr] = useState('');
   const [profileName, setProfileName] = useState(() => localStorage.getItem('fr_name') || 'Aarav Rao');
   const [profilePhone, setProfilePhone] = useState(() => localStorage.getItem('fr_phone') || '+91 98480 12345');
   const [profileSaved, setProfileSaved] = useState(false);
@@ -814,35 +870,45 @@ export function ProfilePage() {
           {drafts.length > 0 && (
             <div className="pt-4 border-t border-white/10 space-y-2.5">
               <h3 className="text-sm font-bold text-amber-300">Saved Offline Drafts (Not Dispatched)</h3>
+              {syncErr && <p className="text-xs text-rose-400">{syncErr}</p>}
               {drafts.map((d) => (
                 <div key={d.id} className="p-3 rounded-xl bg-amber-500/10 border border-amber-400/25 flex items-center justify-between gap-2 text-xs">
                   <span className="text-amber-100">{d.service.toUpperCase()} · {d.status}</span>
                   <div className="flex items-center gap-2">
                     {online && (
                       <button
+                        disabled={syncingId === d.id}
                         onClick={async () => {
-                          const res = await submitServiceRequest({
-                            service: d.service as 'petrol' | 'diesel' | 'breakdown' | 'tyre' | 'battery' | 'towing',
-                            litres: d.litres,
-                            lat: d.lat,
-                            lng: d.lng,
-                            providerId: DEMO_PROVIDERS[0].id,
-                            notes: d.notes,
-                            scheduledFor: d.scheduledFor,
-                          });
-                          addServiceHistory({
-                            id: res.id,
-                            service: d.service.toUpperCase(),
-                            provider: DEMO_PROVIDERS[0].name,
-                            vehicle: vehicles[0]?.label || 'Vehicle',
-                            eta: 'Synced',
-                          });
-                          clearOfflineDraft(d.id);
-                          setDrafts(getOfflineDrafts());
+                          setSyncErr('');
+                          setSyncingId(d.id);
+                          try {
+                            const res = await submitServiceRequest({
+                              service: d.service as 'petrol' | 'diesel' | 'breakdown' | 'tyre' | 'battery' | 'towing',
+                              litres: d.litres,
+                              lat: d.lat,
+                              lng: d.lng,
+                              providerId: DEMO_PROVIDERS[0].id,
+                              notes: d.notes,
+                              scheduledFor: d.scheduledFor,
+                            });
+                            addServiceHistory({
+                              id: res.id,
+                              service: d.service.toUpperCase(),
+                              provider: DEMO_PROVIDERS[0].name,
+                              vehicle: vehicles[0]?.label || 'Vehicle',
+                              eta: 'Synced',
+                            });
+                            clearOfflineDraft(d.id);
+                            setDrafts(getOfflineDrafts());
+                          } catch (err) {
+                            setSyncErr(err instanceof Error ? err.message : 'Sync failed.');
+                          } finally {
+                            setSyncingId(null);
+                          }
                         }}
-                        className="text-cyan-300 hover:underline font-semibold"
+                        className="text-cyan-300 hover:underline font-semibold disabled:opacity-50"
                       >
-                        Sync Now
+                        {syncingId === d.id ? 'Syncing...' : 'Sync Now'}
                       </button>
                     )}
                     <button

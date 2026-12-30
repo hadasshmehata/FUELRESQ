@@ -119,19 +119,23 @@ export function PartnerJobsPage() {
   const t = MODULE_TEXT[getModuleLang(lang)].partner;
   const { jobState, setJobState, step, setStep, setHistory } = usePartner();
 
-  const advanceStatus = () => {
+  const advanceStatus = async () => {
     const next = Math.min(PARTNER_STATES.length - 1, step + 1);
-    setStep(next);
     const nextStatus = PARTNER_STATES[next];
-    if (nextStatus === 'en_route' || nextStatus === 'arrived' || nextStatus === 'completed') {
-      void updateRequestStatusRpc('FRQ-DEMO-8421', nextStatus);
-    }
-    if (next === PARTNER_STATES.length - 1) {
-      setHistory((prev) =>
-        prev.some((h) => h.id === 'FRQ-DEMO-8421')
-          ? prev
-          : [{ id: 'FRQ-DEMO-8421', summary: 'petrol · 5 L', status: 'completed', payout: 250 }, ...prev]
-      );
+    try {
+      if (nextStatus === 'en_route' || nextStatus === 'arrived' || nextStatus === 'completed') {
+        await updateRequestStatusRpc('FRQ-DEMO-8421', nextStatus);
+      }
+      setStep(next);
+      if (next === PARTNER_STATES.length - 1) {
+        setHistory((prev) =>
+          prev.some((h) => h.id === 'FRQ-DEMO-8421')
+            ? prev
+            : [{ id: 'FRQ-DEMO-8421', summary: 'petrol · 5 L', status: 'completed', payout: 250 }, ...prev]
+        );
+      }
+    } catch {
+      // preserve current step if RPC fails
     }
   };
 

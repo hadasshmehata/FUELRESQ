@@ -140,11 +140,14 @@ export function SafeSosPage() {
   const { contacts, sosTriggered, setSosTriggered, sosTimestamp, setSosTimestamp } = useSafe();
   const [sosConfirmOpen, setSosConfirmOpen] = useState(false);
 
-  const confirmSos = () => {
-    void triggerSosRpc(17.385, 78.4867);
-    setSosTriggered(true);
-    setSosTimestamp(new Date().toLocaleTimeString());
-    setSosConfirmOpen(false);
+  const confirmSos = async () => {
+    try {
+      await triggerSosRpc(17.385, 78.4867);
+      setSosTriggered(true);
+      setSosTimestamp(new Date().toLocaleTimeString());
+    } finally {
+      setSosConfirmOpen(false);
+    }
   };
 
   return (
@@ -230,7 +233,7 @@ export function SafeSosPage() {
             Cancel
           </button>
           <button
-            onClick={confirmSos}
+            onClick={() => void confirmSos()}
             className="flex-1 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-semibold text-white"
           >
             {s.sosConfirmBtn}
@@ -450,7 +453,7 @@ export function SafeIncidentsPage() {
   const [incidentText, setIncidentText] = useState('');
   const [incidentErr, setIncidentErr] = useState('');
 
-  const submitIncident = (e: React.FormEvent) => {
+  const submitIncident = async (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = incidentText.trim();
     if (trimmed.length < 5 || trimmed.length > 2000) {
@@ -458,12 +461,16 @@ export function SafeIncidentsPage() {
       return;
     }
     setIncidentErr('');
-    void submitComplaintRpc(trimmed);
-    setIncidents((prev) => [
-      { id: `INC-${Date.now().toString().slice(-4)}`, text: trimmed, time: 'Just now' },
-      ...prev,
-    ]);
-    setIncidentText('');
+    try {
+      await submitComplaintRpc(trimmed);
+      setIncidents((prev) => [
+        { id: `INC-${Date.now().toString().slice(-4)}`, text: trimmed, time: 'Just now' },
+        ...prev,
+      ]);
+      setIncidentText('');
+    } catch (err) {
+      setIncidentErr(err instanceof Error ? err.message : 'Failed to submit incident.');
+    }
   };
 
   return (
@@ -473,7 +480,7 @@ export function SafeIncidentsPage() {
           <AlertTriangle className="w-4 h-4 text-amber-300" />
           <h2 className="text-base font-bold text-white">{s.incidentTitle}</h2>
         </div>
-        <form onSubmit={submitIncident} className="space-y-3">
+        <form onSubmit={(e) => void submitIncident(e)} className="space-y-3">
           <textarea
             rows={3}
             value={incidentText}

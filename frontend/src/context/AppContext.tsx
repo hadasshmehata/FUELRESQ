@@ -1,7 +1,8 @@
-import { createContext, ReactNode, useContext, useState } from 'react';
+import { createContext, ReactNode, useContext, useEffect, useState } from 'react';
 import { LangCode, TRANSLATIONS, TranslationSet } from '../i18n/translations';
 import { DEMO_VEHICLES } from '../data/demoData';
 import { PortalRole, RoleSession } from '../components/auth/RoleAuthGate';
+import { supabase, isSupabaseConfigured } from '../lib/supabase';
 
 export interface VehicleItem {
   id: string;
@@ -17,6 +18,8 @@ export interface ActiveRequest {
   vehicle: string;
   eta: string;
   paymentMethod?: string;
+  lat?: number;
+  lng?: number;
 }
 
 interface AppContextValue {
@@ -72,8 +75,43 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [sessions, setSessions] = useState<Partial<Record<PortalRole, RoleSession>>>(loadSessions);
   const [vehicles, setVehicles] = useState<VehicleItem[]>(DEMO_VEHICLES);
   const [selectedVehicle, setSelectedVehicle] = useState<string>(DEMO_VEHICLES[0].id);
-  const [submittedRequest, setSubmittedRequest] = useState<ActiveRequest | null>(null);
+  const [submittedRequest, setSubmittedRequestState] = useState<ActiveRequest | null>(() => {
+    try {
+      const raw = sessionStorage.getItem('fr_active_request');
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  });
+  const setSubmittedRequest = (r: ActiveRequest | null) => {
+    setSubmittedRequestState(r);
+    try {
+      if (r) sessionStorage.setItem('fr_active_request', JSON.stringify(r));
+      else sessionStorage.removeItem('fr_active_request');
+    } catch {
+      // ignore storage errors
+    }
+  };
   const [customerSession, setCustomerSession] = useState<{ email: string; name: string } | null>(null);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured || !supabase) return;
+    void supabase.auth.getSession().then(({ data }) => {
+      const u = data.session?.user;
+      if (u?.email) {
+        setCustomerSession({ email: u.email, name: (u.user_metadata?.full_name as string) || u.email });
+      }
+    });
+    const { data: sub } = supabase.auth.onAuthStateChange((_ev, session) => {
+      const u = session?.user;
+      if (u?.email) {
+        setCustomerSession({ email: u.email, name: (u.user_metadata?.full_name as string) || u.email });
+      } else {
+        setCustomerSession(null);
+      }
+    });
+    return () => sub.subscription.unsubscribe();
+  }, []);
   const [serviceHistory, setServiceHistory] = useState<ActiveRequest[]>([
     {
       id: 'FRQ-DEMO-8390',

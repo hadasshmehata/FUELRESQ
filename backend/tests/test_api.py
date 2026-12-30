@@ -87,7 +87,7 @@ def test_match_provider_respects_radius_and_verification():
 def test_jwt_enforcement_and_rate_limit(monkeypatch):
     _RATE_BUCKETS.clear()
     monkeypatch.setenv("SUPABASE_JWT_SECRET", "test-secret-key")
-    monkeypatch.setenv("RATE_LIMIT_PER_MIN", "3")
+    monkeypatch.setenv("RATE_LIMIT_PER_MIN", "4")
 
     unauth = client.post("/api/ai/support", json={"message": "hello", "language": "en"})
     assert unauth.status_code == 401
@@ -98,6 +98,15 @@ def test_jwt_enforcement_and_rate_limit(monkeypatch):
         json={"message": "hello", "language": "en"},
     )
     assert bad.status_code == 401
+
+    none_alg = base64.urlsafe_b64encode(json.dumps({"alg": "none"}).encode()).rstrip(b"=").decode()
+    none_pay = base64.urlsafe_b64encode(json.dumps({"sub": "x"}).encode()).rstrip(b"=").decode()
+    bad_alg = client.post(
+        "/api/ai/support",
+        headers={"Authorization": f"Bearer {none_alg}.{none_pay}.sig"},
+        json={"message": "hello", "language": "en"},
+    )
+    assert bad_alg.status_code == 401
 
     token = _make_hs256_jwt("test-secret-key")
     ok = client.post(

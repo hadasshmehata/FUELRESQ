@@ -183,3 +183,13 @@ export async function submitComplaintRpc(body: string): Promise<void> {
     if (error) throw new Error(error.message);
   }
 }
+
+export async function sendChatMessageRpc(requestId: string, body: string): Promise<void> {
+  if (isSupabaseConfigured && supabase && !requestId.startsWith('FRQ-DEMO-')) {
+    const { error } = await supabase.from('request_messages').insert({
+      request_id: requestId,
+      body,
+    });
+    if (error) throw new Error(error.message);
+  }
+}

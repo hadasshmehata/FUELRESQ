@@ -128,9 +128,13 @@ export function SupplierQueuePage() {
   const { requests, setRequests, stationName } = useSupplier();
   const activeQueue = requests.filter((r) => r.status === 'submitted' || r.status === 'accepted');
 
-  const updateReq = (id: string, status: IncomingReq['status']) => {
-    if (status === 'accepted') void acceptRequestRpc(id);
-    setRequests((prev) => prev.map((r) => (r.id === id ? { ...r, status } : r)));
+  const updateReq = async (id: string, status: IncomingReq['status']) => {
+    try {
+      if (status === 'accepted') await acceptRequestRpc(id);
+      setRequests((prev) => prev.map((r) => (r.id === id ? { ...r, status } : r)));
+    } catch {
+      // keep existing state on RPC error
+    }
   };
 
   const updateAssignee = (id: string, assignee: string) =>
