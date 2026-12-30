@@ -16,6 +16,7 @@ export interface ActiveRequest {
   provider: string;
   vehicle: string;
   eta: string;
+  paymentMethod?: string;
 }
 
 interface AppContextValue {

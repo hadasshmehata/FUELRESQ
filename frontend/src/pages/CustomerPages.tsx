@@ -17,6 +17,9 @@ import {
   UserCircle2,
   Star,
   XCircle,
+  CreditCard,
+  Smartphone,
+  Banknote,
 } from 'lucide-react';
 import { PageShell } from '../components/layout/PageShell';
 import { DemoBadge, GlassCard, RadioOptionCard } from '../components/ui/GlassCard';
@@ -50,6 +53,7 @@ export function FuelAssistPage() {
   const [offlineSavedMsg, setOfflineSavedMsg] = useState('');
   const [coords, setCoords] = useState({ lat: 17.38, lng: 78.48 });
   const [nearby, setNearby] = useState<DiscoveredProvider[]>([]);
+  const [paymentMethod, setPaymentMethod] = useState<'upi' | 'card' | 'cash'>('upi');
 
   useEffect(() => {
     let active = true;
@@ -104,6 +108,7 @@ export function FuelAssistPage() {
       provider: matchedProvider.name,
       vehicle: activeVehicleObj?.label || 'Unassigned',
       eta: DEMO_PROVIDERS[0].etaMin,
+      paymentMethod: `${paymentMethod.toUpperCase()} (Simulated)`,
     };
     setSubmittedRequest(reqObj);
     addServiceHistory(reqObj);
@@ -269,6 +274,35 @@ export function FuelAssistPage() {
           </div>
 
           <div className="mt-6 pt-5 border-t border-white/10 space-y-4">
+            <div>
+              <p className="text-[11px] font-mono uppercase tracking-wider text-slate-400 mb-2">
+                Pay With (Simulated)
+              </p>
+              <div className="space-y-2">
+                <RadioOptionCard
+                  selected={paymentMethod === 'upi'}
+                  onSelect={() => setPaymentMethod('upi')}
+                  icon={<Smartphone className="w-4 h-4" />}
+                  title="UPI (Simulated)"
+                  subtitle="demo@upi · Instant prototype"
+                />
+                <RadioOptionCard
+                  selected={paymentMethod === 'card'}
+                  onSelect={() => setPaymentMethod('card')}
+                  icon={<CreditCard className="w-4 h-4" />}
+                  title="Card **** 4821 (Simulated)"
+                  subtitle="No real charge processed"
+                />
+                <RadioOptionCard
+                  selected={paymentMethod === 'cash'}
+                  onSelect={() => setPaymentMethod('cash')}
+                  icon={<Banknote className="w-4 h-4" />}
+                  title="Pay on Arrival (Simulated)"
+                  subtitle="Confirm upon completion"
+                />
+              </div>
+            </div>
+
             <div className="flex items-end justify-between">
               <div>
                 <p className="text-[11px] font-mono uppercase tracking-wider text-slate-400">
@@ -308,6 +342,7 @@ export function RoadsidePage() {
   const [roadsideNotes, setRoadsideNotes] = useState('');
   const [coords, setCoords] = useState({ lat: 17.38, lng: 78.48 });
   const [offlineMsg, setOfflineMsg] = useState('');
+  const [paymentMethod, setPaymentMethod] = useState<'upi' | 'card' | 'cash'>('upi');
   const activeVehicleObj = vehicles.find((v) => v.id === selectedVehicle) || vehicles[0];
 
   const submitRoadside = async () => {
@@ -338,6 +373,7 @@ export function RoadsidePage() {
       provider: DEMO_PROVIDERS[1].name,
       vehicle: activeVehicleObj?.label || 'Unassigned',
       eta: DEMO_PROVIDERS[1].etaMin,
+      paymentMethod: `${paymentMethod.toUpperCase()} (Simulated)`,
     };
     setSubmittedRequest(reqObj);
     addServiceHistory(reqObj);
@@ -437,6 +473,35 @@ export function RoadsidePage() {
           </div>
 
           <div className="mt-6 pt-5 border-t border-white/10 space-y-4">
+            <div>
+              <p className="text-[11px] font-mono uppercase tracking-wider text-slate-400 mb-2">
+                Pay With (Simulated)
+              </p>
+              <div className="space-y-2">
+                <RadioOptionCard
+                  selected={paymentMethod === 'upi'}
+                  onSelect={() => setPaymentMethod('upi')}
+                  icon={<Smartphone className="w-4 h-4" />}
+                  title="UPI (Simulated)"
+                  subtitle="demo@upi · Instant prototype"
+                />
+                <RadioOptionCard
+                  selected={paymentMethod === 'card'}
+                  onSelect={() => setPaymentMethod('card')}
+                  icon={<CreditCard className="w-4 h-4" />}
+                  title="Card **** 4821 (Simulated)"
+                  subtitle="No real charge processed"
+                />
+                <RadioOptionCard
+                  selected={paymentMethod === 'cash'}
+                  onSelect={() => setPaymentMethod('cash')}
+                  icon={<Banknote className="w-4 h-4" />}
+                  title="Pay on Arrival (Simulated)"
+                  subtitle="Confirm upon completion"
+                />
+              </div>
+            </div>
+
             <div className="flex items-end justify-between">
               <div>
                 <p className="text-[11px] font-mono uppercase tracking-wider text-slate-400">
@@ -487,7 +552,9 @@ export function TrackPage() {
               <h1 className="text-lg font-bold text-white">{t.liveTrackTitle}</h1>
               <p className="text-xs text-slate-400">
                 {submittedRequest
-                  ? `${submittedRequest.id} · ${submittedRequest.provider} · ${submittedRequest.vehicle}`
+                  ? `${submittedRequest.id} · ${submittedRequest.provider} · ${submittedRequest.vehicle}${
+                      submittedRequest.paymentMethod ? ` · ${submittedRequest.paymentMethod}` : ''
+                    }`
                   : 'DEMO Fuel Point (not real) · Prototype Route'}
               </p>
             </div>

@@ -142,4 +142,20 @@ describe('FUELRESQ Page-by-Page Router & Module Suite', () => {
     fireEvent.click(screen.getByRole('button', { name: /Forgot Password\?/i }));
     expect(screen.getByText(/password reset link simulated/i)).toBeInTheDocument();
   });
+
+  it('8. Simulated payment option selection and AI Support Assistant work end-to-end', async () => {
+    renderRoute('/fuel');
+    fireEvent.click(await screen.findByText(/Card \*\*\*\* 4821 \(Simulated\)/i));
+    fireEvent.click(screen.getByRole('button', { name: /Submit Simulated Fuel Request/i }));
+    await waitFor(() => expect(screen.getByText(/CARD \(Simulated\)/i)).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole('button', { name: /Open AI Support/i }));
+    fireEvent.change(screen.getByPlaceholderText(/Ask in English or Hindi/i), {
+      target: { value: 'How do I pay?' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Send AI message/i }));
+    await waitFor(() =>
+      expect(screen.getByText(/All payments \(UPI, Card, Pay on Arrival\) are SIMULATED/i)).toBeInTheDocument()
+    );
+  });
 });
