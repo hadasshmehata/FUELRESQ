@@ -25,9 +25,10 @@ export function PageShell({
   const online = useNetworkStatus();
 
   return (
-    <div className="relative min-h-screen bg-[#040814] fr-horizon-glow text-slate-50 flex flex-col">
+    <div className="relative min-h-screen bg-[#030712] fr-horizon-glow text-slate-50 flex flex-col overflow-x-hidden">
+      <div className="pointer-events-none fixed inset-0 fr-cockpit-grid z-0" />
       <AuroraBackdrop />
-      <header className="sticky top-0 z-30 border-b border-white/10 bg-[#040814]/80 backdrop-blur-xl">
+      <header className="sticky top-0 z-30 border-b border-white/[0.08] bg-[#030712]/80 backdrop-blur-2xl">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
           <Link to="/" className="flex items-center gap-3 group">
             <div className="w-9 h-9 rounded-xl fr-glass-active flex items-center justify-center text-cyan-300 group-hover:scale-105 transition-transform">

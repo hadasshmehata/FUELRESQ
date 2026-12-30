@@ -47,6 +47,48 @@ export function ScrollReveal({
   );
 }
 
+export function StaggerGroup({
+  children,
+  className = '',
+}: {
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <motion.div
+      initial="hidden"
+      animate="visible"
+      variants={{
+        hidden: {},
+        visible: { transition: { staggerChildren: 0.06 } },
+      }}
+      className={className}
+    >
+      {children}
+    </motion.div>
+  );
+}
+
+export function StaggerItem({
+  children,
+  className = '',
+}: {
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <motion.div
+      variants={{
+        hidden: { opacity: 0, y: 14 },
+        visible: { opacity: 1, y: 0, transition: { duration: 0.38, ease: FR_EASE } },
+      }}
+      className={className}
+    >
+      {children}
+    </motion.div>
+  );
+}
+
 export function AnimatedNumber({
   value,
   decimals = 0,
