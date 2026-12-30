@@ -123,3 +123,10 @@ def test_jwt_enforcement_and_rate_limit(monkeypatch):
     )
     assert limited.status_code == 429
     _RATE_BUCKETS.clear()
+
+
+def test_pricing_quote():
+    q = client.post("/api/pricing/quote", json={"service": "petrol", "litres": 5})
+    assert q.status_code == 200
+    assert q.json()["price_source"] == "simulated_estimate"
+    assert q.json()["total_inr"] > 0

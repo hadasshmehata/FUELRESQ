@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Send, X, ShieldCheck } from 'lucide-react';
 import { FR_EASE } from '../ui/MotionPrimitives';
 import { sendChatMessageRpc } from '../../lib/db';
+import { isSupabaseConfigured } from '../../lib/supabase';
 
 interface ChatMsg {
   id: number;
@@ -43,12 +44,16 @@ export function ChatDrawer({
       setMessages((prev) => [
         ...prev,
         { id: nextId, sender: 'customer', text: trimmed, time: 'Just now' },
-        {
-          id: nextId + 1,
-          sender: 'partner',
-          text: 'Received (Simulated): Thanks for the update, continuing toward your location.',
-          time: 'Just now',
-        },
+        ...(!isSupabaseConfigured
+          ? [
+              {
+                id: nextId + 1,
+                sender: 'partner' as const,
+                text: '[DEMO AUTO-REPLY]: Message recorded locally. Connect Supabase Realtime for live two-way chat.',
+                time: 'Just now',
+              },
+            ]
+          : []),
       ]);
       setInput('');
     } catch (err) {

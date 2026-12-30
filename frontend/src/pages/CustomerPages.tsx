@@ -30,12 +30,14 @@ import { useApp } from '../context/AppContext';
 import { ActionModal } from '../components/modals/ActionModal';
 import { ChatDrawer } from '../components/modals/ChatDrawer';
 import { ReviewModal } from '../components/modals/ReviewModal';
+import { PaymentModal } from '../components/modals/PaymentModal';
 import { LeafletMap } from '../components/map/LeafletMap';
 import {
   submitServiceRequest,
   cancelServiceRequest,
   updateProfileRpc,
   fetchNearbyProviders,
+  requestAccountDeletionRpc,
   DiscoveredProvider,
 } from '../lib/db';
 import { saveOfflineDraft, getOfflineDrafts, clearOfflineDraft } from '../lib/offlineQueue';
@@ -237,11 +239,36 @@ export function FuelAssistPage() {
           </div>
 
           <div className="space-y-2">
-            <div className="flex items-center justify-between text-xs">
-              <span className="text-slate-300">Pin Location (Click map to adjust)</span>
-              <span className="font-mono text-cyan-300">
-                {coords.lat.toFixed(4)}, {coords.lng.toFixed(4)}
-              </span>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="text-slate-300">Pin Location (Click map or use GPS)</span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!navigator.geolocation) {
+                      setScheduleErr('Geolocation unavailable; click the map to set your pin.');
+                      return;
+                    }
+                    navigator.geolocation.getCurrentPosition(
+                      (pos) => {
+                        setCoords({
+                          lat: Number(pos.coords.latitude.toFixed(5)),
+                          lng: Number(pos.coords.longitude.toFixed(5)),
+                        });
+                        setScheduleErr('');
+                      },
+                      () => setScheduleErr('Location permission denied or timed out. Adjust pin manually.'),
+                      { enableHighAccuracy: true, timeout: 8000 }
+                    );
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-cyan-400/15 border border-cyan-400/35 text-cyan-200 font-medium"
+                >
+                  Use Current GPS
+                </button>
+                <span className="font-mono text-cyan-300">
+                  {coords.lat.toFixed(4)}, {coords.lng.toFixed(4)}
+                </span>
+              </div>
             </div>
             <LeafletMap
               lat={coords.lat}
@@ -479,11 +506,36 @@ export function RoadsidePage() {
           </div>
 
           <div className="space-y-2">
-            <div className="flex items-center justify-between text-xs">
-              <span className="text-slate-300">Pin Location (Click map to adjust)</span>
-              <span className="font-mono text-cyan-300">
-                {coords.lat.toFixed(4)}, {coords.lng.toFixed(4)}
-              </span>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="text-slate-300">Pin Location (Click map or use GPS)</span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!navigator.geolocation) {
+                      setRoadsideErr('Geolocation unavailable; click the map to set your pin.');
+                      return;
+                    }
+                    navigator.geolocation.getCurrentPosition(
+                      (pos) => {
+                        setCoords({
+                          lat: Number(pos.coords.latitude.toFixed(5)),
+                          lng: Number(pos.coords.longitude.toFixed(5)),
+                        });
+                        setRoadsideErr('');
+                      },
+                      () => setRoadsideErr('Location permission denied or timed out. Adjust pin manually.'),
+                      { enableHighAccuracy: true, timeout: 8000 }
+                    );
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-cyan-400/15 border border-cyan-400/35 text-cyan-200 font-medium"
+                >
+                  Use Current GPS
+                </button>
+                <span className="font-mono text-cyan-300">
+                  {coords.lat.toFixed(4)}, {coords.lng.toFixed(4)}
+                </span>
+              </div>
             </div>
             <LeafletMap
               lat={coords.lat}
@@ -594,6 +646,8 @@ export function TrackPage() {
   const [cancelled, setCancelled] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
+  const [payOpen, setPayOpen] = useState(false);
+  const [paidTx, setPaidTx] = useState<string | null>(null);
   const [submittedReview, setSubmittedReview] = useState<string | null>(null);
 
   return (
@@ -676,6 +730,19 @@ export function TrackPage() {
           </div>
 
           <div className="mt-6 flex flex-wrap gap-2">
+            {!cancelled && !paidTx && (
+              <button
+                onClick={() => setPayOpen(true)}
+                className="px-3.5 py-2.5 rounded-xl bg-cyan-400/15 hover:bg-cyan-400/25 border border-cyan-400/40 text-xs font-semibold text-cyan-200"
+              >
+                Simulated Checkout
+              </button>
+            )}
+            {paidTx && (
+              <span className="px-3 py-2 rounded-xl bg-emerald-500/15 border border-emerald-400/30 text-xs font-mono text-emerald-200">
+                Paid (Sim): {paidTx}
+              </span>
+            )}
             {!cancelled && statusIdx < STATUS_STEPS.length - 1 && (
               <button
                 onClick={() => setStatusIdx((prev) => Math.min(STATUS_STEPS.length - 1, prev + 1))}
@@ -722,6 +789,14 @@ export function TrackPage() {
           setSubmittedReview(`Review recorded (Simulated): ${rating}/5 stars${comment ? ` — "${comment}"` : ''}`)
         }
       />
+      <PaymentModal
+        open={payOpen}
+        requestId={submittedRequest?.id || 'FRQ-DEMO-8421'}
+        amountInr={525}
+        method="upi"
+        onClose={() => setPayOpen(false)}
+        onSuccess={(ref) => setPaidTx(ref)}
+      />
     </PageShell>
   );
 }
@@ -732,6 +807,7 @@ export function ProfilePage() {
   const [drafts, setDrafts] = useState(() => getOfflineDrafts());
   const [syncingId, setSyncingId] = useState<string | null>(null);
   const [syncErr, setSyncErr] = useState('');
+  const [deletionMsg, setDeletionMsg] = useState('');
   const [profileName, setProfileName] = useState(() => localStorage.getItem('fr_name') || 'Aarav Rao');
   const [profilePhone, setProfilePhone] = useState(() => localStorage.getItem('fr_phone') || '+91 98480 12345');
   const [profileSaved, setProfileSaved] = useState(false);
@@ -812,6 +888,19 @@ export function ProfilePage() {
           >
             {profileSaved ? 'Saved!' : 'Save Profile Settings'}
           </button>
+
+          <div className="pt-3 border-t border-white/10 space-y-2">
+            <button
+              onClick={async () => {
+                await requestAccountDeletionRpc();
+                setDeletionMsg('Account deletion request recorded.');
+              }}
+              className="w-full py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-400/25 text-xs font-medium text-rose-200"
+            >
+              Request Account Deletion
+            </button>
+            {deletionMsg && <p className="text-xs text-amber-300">{deletionMsg}</p>}
+          </div>
         </GlassCard>
 
         <GlassCard className="lg:col-span-6 p-6 space-y-4">

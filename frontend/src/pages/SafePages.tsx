@@ -388,6 +388,7 @@ export function SafeSharingPage() {
     setSoloWomenMode,
   } = useSafe();
   const [journeyCopied, setJourneyCopied] = useState(false);
+  const [shareToken, setShareToken] = useState(() => crypto.randomUUID());
 
   return (
     <FadeSlide>
@@ -426,19 +427,30 @@ export function SafeSharingPage() {
         </div>
 
         {journeyShare && (
-          <div className="p-3.5 rounded-xl bg-cyan-500/10 border border-cyan-400/25 flex items-center justify-between gap-2">
+          <div className="p-3.5 rounded-xl bg-cyan-500/10 border border-cyan-400/25 flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-mono text-cyan-200 truncate">
-              https://fuelresq.demo/safe/track/DEMO-8421
+              https://fuelresq.demo/safe/track/{shareToken}
             </span>
-            <button
-              onClick={() => {
-                setJourneyCopied(true);
-                setTimeout(() => setJourneyCopied(false), 1800);
-              }}
-              className="px-3 py-1 rounded-lg bg-cyan-400/20 text-xs font-semibold text-white"
-            >
-              {journeyCopied ? 'Copied!' : 'Copy Link'}
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={() => {
+                  if (navigator.clipboard?.writeText) {
+                    void navigator.clipboard.writeText(`https://fuelresq.demo/safe/track/${shareToken}`);
+                  }
+                  setJourneyCopied(true);
+                  setTimeout(() => setJourneyCopied(false), 1800);
+                }}
+                className="px-3 py-1 rounded-lg bg-cyan-400/20 text-xs font-semibold text-white"
+              >
+                {journeyCopied ? 'Copied!' : 'Copy Link'}
+              </button>
+              <button
+                onClick={() => setShareToken(crypto.randomUUID())}
+                className="px-3 py-1 rounded-lg bg-rose-500/15 border border-rose-400/30 text-xs font-semibold text-rose-200"
+              >
+                Revoke & Rotate
+              </button>
+            </div>
           </div>
         )}
       </GlassCard>

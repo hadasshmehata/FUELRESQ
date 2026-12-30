@@ -23,9 +23,14 @@ app = FastAPI(
     description="AI-powered mobility assistance backend (Prototype: DEMO providers & SIMULATED payments).",
 )
 
+_DEFAULT_ORIGINS = "http://127.0.0.1:5173,http://localhost:5173"
+_CORS_ORIGINS = [
+    o.strip() for o in os.getenv("CORS_ORIGINS", _DEFAULT_ORIGINS).split(",") if o.strip()
+]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://127.0.0.1:5173", "http://localhost:5173"],
+    allow_origins=_CORS_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -127,6 +132,11 @@ class RouteRequest(BaseModel):
 class EmergencyAdviceRequest(BaseModel):
     problem: Literal["out_of_fuel", "tyre", "battery", "breakdown", "unsafe_location"]
     language: str = Field(default="en", min_length=2, max_length=16)
+
+
+class PricingQuoteRequest(BaseModel):
+    service: Literal["petrol", "diesel", "breakdown", "tyre", "battery", "towing"]
+    litres: float | None = Field(default=None, gt=0, le=50)
 
 
 def haversine_m(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
@@ -301,4 +311,33 @@ def emergency_advice(req: EmergencyAdviceRequest):
         "guidance": advice_map[req.problem],
         "official_emergency_number": "112",
         "disclaimer": "AI guidance does not replace official emergency services.",
+    }
+
+
+@app.post("/api/pricing/quote", dependencies=[Depends(check_rate_limit), Depends(verify_supabase_jwt)])
+def pricing_quote(req: PricingQuoteRequest):
+    """Estimated pricing breakdown (clearly marked simulated_estimate until live OMC feed)."""
+    now = int(time.time())
+    if req.service in ("petrol", "diesel"):
+        if req.litres is None:
+            raise HTTPException(status_code=422, detail="litres required for fuel quote")
+        unit = 105.0 if req.service == "petrol" else 94.0
+        base = round(unit * req.litres, 2)
+        delivery_fee = 49.0
+    else:
+        unit = 0.0
+        base = 350.0
+        delivery_fee = 49.0
+    tax = round(delivery_fee * 0.18, 2)
+    return {
+        "service": req.service,
+        "litres": req.litres,
+        "unit_price_inr": unit,
+        "base_amount_inr": base,
+        "delivery_fee_inr": delivery_fee,
+        "tax_inr": tax,
+        "total_inr": round(base + delivery_fee + tax, 2),
+        "price_source": "simulated_estimate",
+        "updated_at_epoch": now,
+        "expires_at_epoch": now + 600,
     }

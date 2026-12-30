@@ -193,3 +193,29 @@ export async function sendChatMessageRpc(requestId: string, body: string): Promi
     if (error) throw new Error(error.message);
   }
 }
+
+export async function createSimulatedPaymentRpc(
+  rid: string,
+  payMethod: 'upi' | 'card' | 'cash',
+  failSim = false
+): Promise<{ txRef: string; status: string }> {
+  if (isSupabaseConfigured && supabase && !rid.startsWith('FRQ-DEMO-')) {
+    const { data, error } = await supabase
+      .rpc('create_simulated_payment', { rid, pay_method: payMethod, fail_sim: failSim })
+      .single();
+    if (error) throw new Error(error.message);
+    const row = data as { tx_ref: string; status: string };
+    return { txRef: row.tx_ref, status: row.status };
+  }
+  return {
+    txRef: `SIM-${Date.now().toString(36).toUpperCase()}`,
+    status: failSim ? 'failed' : 'succeeded',
+  };
+}
+
+export async function requestAccountDeletionRpc(): Promise<void> {
+  if (isSupabaseConfigured && supabase) {
+    const { error } = await supabase.rpc('request_account_deletion');
+    if (error) throw new Error(error.message);
+  }
+}
