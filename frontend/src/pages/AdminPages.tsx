@@ -1,4 +1,4 @@
-import { createContext, useContext, useState } from 'react';
+import { createContext, useContext, useEffect, useState } from 'react';
 import { Navigate, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { ShieldCheck, Activity, FileSearch, Sparkles, RotateCcw, CheckCircle2, LogOut } from 'lucide-react';
@@ -8,7 +8,17 @@ import { AnimatedNumber, FadeSlide, FR_EASE } from '../components/ui/MotionPrimi
 import { ADMIN_DEMAND_SERIES } from '../data/demoData';
 import { useApp } from '../context/AppContext';
 import { getModuleLang, MODULE_TEXT } from '../i18n/moduleTranslations';
-import { adminSetVerifiedRpc, adminReleaseRpc } from '../lib/db';
+import {
+  adminSetVerifiedRpc,
+  adminReleaseRpc,
+  adminListCustomersRpc,
+  adminListProvidersRpc,
+  adminListRequestsRpc,
+  adminListComplaintsRpc,
+  adminResolveComplaintRpc,
+  adminListAuditLogsRpc,
+} from '../lib/db';
+import { isSupabaseConfigured } from '../lib/supabase';
 
 interface AdminCtxVal {
   customers: { id: string; email: string; name: string; role: string }[];
@@ -39,31 +49,79 @@ export function AdminLayout() {
   const t = MODULE_TEXT[getModuleLang(lang)].admin;
   const authText = MODULE_TEXT[getModuleLang(lang)].auth;
 
-  const [customers, setCustomers] = useState([
-    { id: 'u1', email: 'customer@demo.test', name: 'Aarav Rao', role: 'customer' },
-    { id: 'u2', email: 'priya@demo.test', name: 'Priya Nair', role: 'customer' },
-  ]);
-  const [suppliers, setSuppliers] = useState([
-    { id: '10000000-...0001', name: 'DEMO Fuel Point (not real)', verified: true },
-    { id: '10000000-...0002', name: 'DEMO Roadside Garage (not real)', verified: true },
-  ]);
+  const [customers, setCustomers] = useState(
+    isSupabaseConfigured
+      ? []
+      : [
+          { id: 'u1', email: 'customer@demo.test', name: 'Aarav Rao', role: 'customer' },
+          { id: 'u2', email: 'priya@demo.test', name: 'Priya Nair', role: 'customer' },
+        ]
+  );
+  const [suppliers, setSuppliers] = useState(
+    isSupabaseConfigured
+      ? []
+      : [
+          { id: '10000000-...0001', name: 'DEMO Fuel Point (not real)', verified: true },
+          { id: '10000000-...0002', name: 'DEMO Roadside Garage (not real)', verified: true },
+        ]
+  );
   const [partners, setPartners] = useState([
     { email: 'delivery@demo.test', role: 'delivery', provider: 'DEMO Fuel Point', verified: true },
     { email: 'mechanic@demo.test', role: 'mechanic', provider: 'DEMO Roadside Garage', verified: true },
   ]);
-  const [requests, setRequests] = useState([
-    { id: 'FRQ-DEMO-8421', service: 'petrol · 5 L', status: 'en_route', provider: 'DEMO Fuel Point' },
-    { id: 'FRQ-DEMO-8429', service: 'tyre', status: 'submitted', provider: 'DEMO Roadside Garage' },
-  ]);
-  const [complaints, setComplaints] = useState([
-    { id: 'CMP-101', body: 'Delayed ETA estimate on highway stretch (Demo)', resolved: false },
-  ]);
-  const [auditEntries, setAuditEntries] = useState([
-    'verify 10000000-...0001 true',
-    'route FRQ-DEMO-8421 to 10000000-...0001',
-    'assign FRQ-DEMO-8421 to delivery@demo.test',
-    'request FRQ-DEMO-8421 en_route',
-  ]);
+  const [requests, setRequests] = useState(
+    isSupabaseConfigured
+      ? []
+      : [
+          { id: 'FRQ-DEMO-8421', service: 'petrol · 5 L', status: 'en_route', provider: 'DEMO Fuel Point' },
+          { id: 'FRQ-DEMO-8429', service: 'tyre', status: 'submitted', provider: 'DEMO Roadside Garage' },
+        ]
+  );
+  const [complaints, setComplaints] = useState(
+    isSupabaseConfigured
+      ? []
+      : [{ id: 'CMP-101', body: 'Delayed ETA estimate on highway stretch (Demo)', resolved: false }]
+  );
+  const [auditEntries, setAuditEntries] = useState(
+    isSupabaseConfigured
+      ? []
+      : [
+          'verify 10000000-...0001 true',
+          'route FRQ-DEMO-8421 to 10000000-...0001',
+          'assign FRQ-DEMO-8421 to delivery@demo.test',
+          'request FRQ-DEMO-8421 en_route',
+        ]
+  );
+
+  useEffect(() => {
+    if (!isSupabaseConfigured || !session || session.role !== 'admin') return;
+    void adminListCustomersRpc()
+      .then((rows) =>
+        setCustomers(rows.map((c) => ({ id: c.id, email: c.phone || c.id.slice(0, 8), name: c.full_name || 'Customer', role: c.role })))
+      )
+      .catch(() => {});
+    void adminListProvidersRpc()
+      .then((rows) => setSuppliers(rows.map((p) => ({ id: p.id, name: p.name, verified: p.verified }))))
+      .catch(() => {});
+    void adminListRequestsRpc()
+      .then((rows) =>
+        setRequests(
+          rows.map((r) => ({
+            id: r.id,
+            service: `${r.service}${r.litres ? ` · ${r.litres} L` : ''}${r.payment_status ? ` · ${r.payment_status}` : ''}`,
+            status: r.status,
+            provider: r.provider_name || 'Unassigned',
+          }))
+        )
+      )
+      .catch(() => {});
+    void adminListComplaintsRpc()
+      .then((rows) => setComplaints(rows))
+      .catch(() => {});
+    void adminListAuditLogsRpc()
+      .then((rows) => setAuditEntries(rows.map((a) => `${a.created_at.slice(0, 19)} · ${a.action}`)))
+      .catch(() => {});
+  }, [session]);
 
   if (!session || session.role !== 'admin') {
     return <Navigate to="/admin/login" state={{ from: location }} replace />;
@@ -435,16 +493,16 @@ export function AdminComplaintsPage() {
               <p className="text-white mt-0.5">{c.body}</p>
             </div>
             <button
-              onClick={() =>
-                setComplaints((prev) =>
-                  prev.map((x) => {
-                    if (x.id !== c.id) return x;
-                    const next = !x.resolved;
-                    appendAudit(`${next ? 'resolve' : 'reopen'} complaint ${c.id}`);
-                    return { ...x, resolved: next };
-                  })
-                )
-              }
+              onClick={async () => {
+                const next = !c.resolved;
+                try {
+                  await adminResolveComplaintRpc(c.id, next);
+                  setComplaints((prev) => prev.map((x) => (x.id === c.id ? { ...x, resolved: next } : x)));
+                  appendAudit(`${next ? 'resolve' : 'reopen'} complaint ${c.id}`);
+                } catch {
+                  // retain existing complaint state on RPC error
+                }
+              }}
               className={`px-3 py-1.5 rounded-xl text-xs font-semibold inline-flex items-center gap-1 ${
                 c.resolved ? 'bg-emerald-500/20 border border-emerald-400/40 text-emerald-200' : 'fr-cta-gradient text-white'
               }`}

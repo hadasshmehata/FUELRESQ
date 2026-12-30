@@ -7,7 +7,7 @@ import { GlassCard, DemoBadge } from '../components/ui/GlassCard';
 import { AnimatedNumber, FadeSlide } from '../components/ui/MotionPrimitives';
 import { useApp } from '../context/AppContext';
 import { getModuleLang, MODULE_TEXT } from '../i18n/moduleTranslations';
-import { updateRequestStatusRpc, confirmCodPaymentRpc, fetchProviderAssignedRequestsRpc } from '../lib/db';
+import { updateRequestStatusRpc, confirmCodPaymentRpc, fetchProviderAssignedRequestsRpc, acceptRequestRpc, rejectRequestRpc } from '../lib/db';
 import { isSupabaseConfigured } from '../lib/supabase';
 
 const PARTNER_STATES = ['accepted', 'en_route', 'arrived', 'completed'] as const;
@@ -119,33 +119,44 @@ export function PartnerJobsPage() {
   const { lang } = useApp();
   const t = MODULE_TEXT[getModuleLang(lang)].partner;
   const { jobState, setJobState, step, setStep, setHistory } = usePartner();
+  const [jobsList, setJobsList] = useState<Array<{ id: string; summary: string; status: string; payment_status: string | null; tx_ref: string | null }>>([]);
   const [activeJobId, setActiveJobId] = useState<string>(isSupabaseConfigured ? '' : 'FRQ-DEMO-8421');
   const [activeJobSummary, setActiveJobSummary] = useState<string>('Petrol Assist · 5 L · 1.4 km');
   const [codRef, setCodRef] = useState<string | null>(null);
   const [rpcErr, setRpcErr] = useState('');
 
+  const selectJob = (job: { id: string; summary: string; status: string; payment_status: string | null; tx_ref: string | null }) => {
+    setActiveJobId(job.id);
+    setActiveJobSummary(job.summary);
+    if (job.status === 'submitted') {
+      setJobState('pending_accept');
+      setStep(0);
+    } else {
+      const idx = PARTNER_STATES.indexOf(job.status as (typeof PARTNER_STATES)[number]);
+      setJobState('active');
+      setStep(idx >= 0 ? idx : 0);
+    }
+    setCodRef(job.payment_status === 'paid' && job.tx_ref ? job.tx_ref : null);
+  };
+
   useEffect(() => {
     if (!isSupabaseConfigured) return;
     void fetchProviderAssignedRequestsRpc()
       .then((rows) => {
-        const first = rows[0];
-        if (first) {
-          setActiveJobId(first.id);
-          setActiveJobSummary(`${first.service.toUpperCase()}${first.litres ? ` · ${first.litres} L` : ''}`);
-          const idx = PARTNER_STATES.indexOf(first.status as (typeof PARTNER_STATES)[number]);
-          if (idx >= 0) {
-            setJobState('active');
-            setStep(idx);
-          }
-          if (first.payment_status === 'paid' && first.tx_ref) {
-            setCodRef(first.tx_ref);
-          }
-        }
+        const mapped = rows.map((r) => ({
+          id: r.id,
+          summary: `${r.service.toUpperCase()}${r.litres ? ` · ${r.litres} L` : ''}`,
+          status: r.status,
+          payment_status: r.payment_status,
+          tx_ref: r.tx_ref,
+        }));
+        setJobsList(mapped);
+        if (mapped[0]) selectJob(mapped[0]);
       })
       .catch((err) => {
         setRpcErr(err instanceof Error ? err.message : 'Unable to load assigned jobs.');
       });
-  }, [setJobState, setStep]);
+  }, []);
 
   const advanceStatus = async () => {
     if (!activeJobId) return;
@@ -190,6 +201,24 @@ export function PartnerJobsPage() {
           </div>
         )}
 
+        {jobsList.length > 1 && (
+          <div className="flex flex-wrap gap-2">
+            {jobsList.map((j) => (
+              <button
+                key={j.id}
+                onClick={() => selectJob(j)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-mono border ${
+                  j.id === activeJobId
+                    ? 'bg-cyan-400/20 border-cyan-400/50 text-cyan-200'
+                    : 'bg-white/5 border-white/10 text-slate-300'
+                }`}
+              >
+                {j.id.slice(0, 8)} · {j.summary}
+              </button>
+            ))}
+          </div>
+        )}
+
         {!activeJobId ? (
           <p className="text-xs text-slate-400 py-6 text-center">{t.emptyJobs}</p>
         ) : jobState === 'declined' ? (
@@ -213,13 +242,33 @@ export function PartnerJobsPage() {
             </div>
             <div className="flex gap-2">
               <button
-                onClick={() => setJobState('active')}
+                onClick={async () => {
+                  setRpcErr('');
+                  try {
+                    if (isSupabaseConfigured && !activeJobId.startsWith('FRQ-DEMO-')) {
+                      await acceptRequestRpc(activeJobId);
+                    }
+                    setJobState('active');
+                  } catch (err) {
+                    setRpcErr(err instanceof Error ? err.message : 'Unable to accept job.');
+                  }
+                }}
                 className="px-4 py-2 rounded-xl fr-cta-gradient text-xs font-semibold text-white"
               >
                 {t.acceptJob}
               </button>
               <button
-                onClick={() => setJobState('declined')}
+                onClick={async () => {
+                  setRpcErr('');
+                  try {
+                    if (isSupabaseConfigured && !activeJobId.startsWith('FRQ-DEMO-')) {
+                      await rejectRequestRpc(activeJobId);
+                    }
+                    setJobState('declined');
+                  } catch (err) {
+                    setRpcErr(err instanceof Error ? err.message : 'Unable to reject job.');
+                  }
+                }}
                 className="px-4 py-2 rounded-xl bg-rose-500/15 border border-rose-400/30 text-xs font-semibold text-rose-200"
               >
                 {t.rejectJob}

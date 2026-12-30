@@ -7,7 +7,14 @@ import { GlassCard, DemoBadge } from '../components/ui/GlassCard';
 import { AnimatedNumber, FadeSlide } from '../components/ui/MotionPrimitives';
 import { useApp } from '../context/AppContext';
 import { getModuleLang, MODULE_TEXT } from '../i18n/moduleTranslations';
-import { setAvailabilityRpc, acceptRequestRpc, confirmCodPaymentRpc, fetchProviderAssignedRequestsRpc } from '../lib/db';
+import {
+  setAvailabilityRpc,
+  acceptRequestRpc,
+  rejectRequestRpc,
+  assignRequestRpc,
+  confirmCodPaymentRpc,
+  fetchProviderAssignedRequestsRpc,
+} from '../lib/db';
 import { isSupabaseConfigured } from '../lib/supabase';
 
 interface IncomingReq {
@@ -174,14 +181,24 @@ export function SupplierQueuePage() {
     setRpcErr('');
     try {
       if (status === 'accepted') await acceptRequestRpc(id);
+      if (status === 'rejected') await rejectRequestRpc(id);
       setRequests((prev) => prev.map((r) => (r.id === id ? { ...r, status } : r)));
     } catch (err) {
       setRpcErr(err instanceof Error ? err.message : 'Request update failed.');
     }
   };
 
-  const updateAssignee = (id: string, assignee: string) =>
-    setRequests((prev) => prev.map((r) => (r.id === id ? { ...r, assignee } : r)));
+  const updateAssignee = async (id: string, assignee: string) => {
+    setRpcErr('');
+    try {
+      if (isSupabaseConfigured && !id.startsWith('FRQ-DEMO-')) {
+        await assignRequestRpc(id, assignee);
+      }
+      setRequests((prev) => prev.map((r) => (r.id === id ? { ...r, assignee } : r)));
+    } catch (err) {
+      setRpcErr(err instanceof Error ? err.message : 'Worker assignment failed.');
+    }
+  };
 
   const addDemoIncoming = () => {
     const nextNum = 8430 + requests.length;

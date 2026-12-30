@@ -1,9 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Send, X, ShieldCheck } from 'lucide-react';
 import { FR_EASE } from '../ui/MotionPrimitives';
 import { sendChatMessageRpc } from '../../lib/db';
-import { isSupabaseConfigured } from '../../lib/supabase';
+import { isSupabaseConfigured, supabase } from '../../lib/supabase';
 
 interface ChatMsg {
   id: number;
@@ -25,14 +25,63 @@ export function ChatDrawer({
 }) {
   const [input, setInput] = useState('');
   const [chatErr, setChatErr] = useState('');
-  const [messages, setMessages] = useState<ChatMsg[]>([
-    {
-      id: 1,
-      sender: 'partner',
-      text: 'Hi, this is your DEMO assigned partner. I am on the simulated route to your pin.',
-      time: 'Now',
-    },
-  ]);
+  const [messages, setMessages] = useState<ChatMsg[]>(
+    isSupabaseConfigured && !requestId.startsWith('FRQ-DEMO-')
+      ? []
+      : [
+          {
+            id: 1,
+            sender: 'partner',
+            text: 'Hi, this is your DEMO assigned partner. I am on the simulated route to your pin.',
+            time: 'Now',
+          },
+        ]
+  );
+
+  useEffect(() => {
+    if (!open || !isSupabaseConfigured || !supabase || requestId.startsWith('FRQ-DEMO-')) return;
+    let active = true;
+    void supabase
+      .from('request_messages')
+      .select('id, sender_id, body, created_at')
+      .eq('request_id', requestId)
+      .order('created_at', { ascending: true })
+      .then(async ({ data }) => {
+        if (!active || !Array.isArray(data)) return;
+        const { data: userRes } = await supabase!.auth.getUser();
+        const myId = userRes.user?.id;
+        setMessages(
+          data.map((m, i) => ({
+            id: i + 1,
+            sender: m.sender_id === myId ? 'customer' : 'partner',
+            text: m.body,
+            time: new Date(m.created_at).toLocaleTimeString(),
+          }))
+        );
+      });
+    const ch = supabase
+      .channel(`chat-${requestId}`)
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'request_messages', filter: `request_id=eq.${requestId}` },
+        async (payload) => {
+          const row = payload.new as { sender_id?: string; body?: string; created_at?: string };
+          if (!row.body) return;
+          const { data: userRes } = await supabase!.auth.getUser();
+          const myId = userRes.user?.id;
+          if (row.sender_id === myId) return;
+          setMessages((prev) => [
+            ...prev,
+            { id: Date.now(), sender: 'partner', text: row.body!, time: new Date(row.created_at || Date.now()).toLocaleTimeString() },
+          ]);
+        }
+      )
+      .subscribe();
+    return () => {
+      active = false;
+      void supabase?.removeChannel(ch);
+    };
+  }, [open, requestId]);
 
   const sendMsg = async () => {
     const trimmed = input.trim();

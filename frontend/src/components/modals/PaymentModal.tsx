@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react';
 import { CheckCircle2, XCircle, Loader2, RefreshCw, Receipt, Clock } from 'lucide-react';
 import { ActionModal } from './ActionModal';
-import { createSimulatedPaymentRpc } from '../../lib/db';
+import { createSimulatedPaymentRpc, getRequestPaymentRpc } from '../../lib/db';
+import { isSupabaseConfigured } from '../../lib/supabase';
 
 export function PaymentModal({
   open,
@@ -21,11 +22,39 @@ export function PaymentModal({
   const [selectedMethod, setSelectedMethod] = useState<'upi' | 'card' | 'cash'>(method);
   const [phase, setPhase] = useState<'confirm' | 'processing' | 'pending' | 'succeeded' | 'failed'>('confirm');
   const [txRef, setTxRef] = useState('');
+  const [persistedAt, setPersistedAt] = useState<string | null>(null);
+  const [persistedAmount, setPersistedAmount] = useState<number>(amountInr);
   const [err, setErr] = useState('');
 
   useEffect(() => {
     setSelectedMethod(method);
   }, [method]);
+
+  useEffect(() => {
+    setPersistedAmount(amountInr);
+  }, [amountInr]);
+
+  useEffect(() => {
+    if (!open || !isSupabaseConfigured || requestId.startsWith('FRQ-DEMO-')) return;
+    let active = true;
+    void getRequestPaymentRpc(requestId)
+      .then((pay) => {
+        if (!active || !pay) return;
+        setSelectedMethod(pay.method);
+        setTxRef(pay.tx_ref);
+        setPersistedAmount(pay.amount_paise / 100);
+        setPersistedAt(pay.confirmed_at || pay.created_at);
+        if (pay.status === 'pending') setPhase('pending');
+        else if (pay.status === 'succeeded' || pay.status === 'paid') setPhase('succeeded');
+        else if (pay.status === 'failed') setPhase('failed');
+      })
+      .catch(() => {
+        // leave confirm state if lookup fails
+      });
+    return () => {
+      active = false;
+    };
+  }, [open, requestId]);
 
   const runPayment = async (simulateFail: boolean) => {
     setErr('');
@@ -87,8 +116,14 @@ export function PaymentModal({
           </div>
           <div className="flex justify-between">
             <span className="text-slate-400">Estimated Total</span>
-            <span className="font-bold text-white">₹{amountInr.toFixed(2)}</span>
+            <span className="font-bold text-white">₹{persistedAmount.toFixed(2)}</span>
           </div>
+          {persistedAt && (
+            <div className="flex justify-between">
+              <span className="text-slate-400">Timestamp</span>
+              <span className="font-mono text-slate-300">{new Date(persistedAt).toLocaleString()}</span>
+            </div>
+          )}
         </div>
 
         {phase === 'confirm' && (

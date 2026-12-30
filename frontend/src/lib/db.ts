@@ -178,10 +178,16 @@ export async function adminReleaseRpc(rid: string): Promise<void> {
   }
 }
 
-export async function triggerSosRpc(lat: number, lng: number): Promise<void> {
+export async function triggerSosRpc(
+  lat: number | null,
+  lng: number | null,
+  locationNote?: string
+): Promise<void> {
   if (isSupabaseConfigured && supabase) {
     const { error } = await supabase.from('sos_alerts').insert({
-      location: `POINT(${lng} ${lat})`,
+      location: lat !== null && lng !== null ? `POINT(${lng} ${lat})` : null,
+      location_available: lat !== null && lng !== null,
+      location_note: locationNote ?? null,
     });
     if (error) throw new Error(error.message);
   }
@@ -357,6 +363,175 @@ export async function revokeJourneyShareRpc(shareId: string): Promise<void> {
     const { error } = await supabase.rpc('revoke_journey_share', { share_id: shareId });
     if (error) throw new Error(error.message);
   }
+}
+
+export async function fetchCustomerMyRequestsRpc(): Promise<
+  Array<{
+    id: string;
+    service: string;
+    litres: number | null;
+    status: string;
+    payment_method: string;
+    quote_amount_paise: number | null;
+    quote_expires_at: string | null;
+    vehicle_id: string | null;
+    vehicle_registration: string | null;
+    provider_name: string | null;
+    payment_status: string | null;
+    tx_ref: string | null;
+    payment_amount_paise: number | null;
+    payment_created_at: string | null;
+    payment_confirmed_at: string | null;
+    lat: number;
+    lng: number;
+    created_at: string;
+  }>
+> {
+  if (isSupabaseConfigured && supabase) {
+    const { data, error } = await supabase.rpc('customer_my_requests');
+    if (error) throw new Error(error.message);
+    return Array.isArray(data) ? data : [];
+  }
+  return [];
+}
+
+export async function getRequestPaymentRpc(rid: string): Promise<{
+  payment_id: string;
+  method: 'upi' | 'card' | 'cash';
+  status: string;
+  tx_ref: string;
+  amount_paise: number;
+  created_at: string;
+  confirmed_at: string | null;
+} | null> {
+  if (isSupabaseConfigured && supabase && !rid.startsWith('FRQ-DEMO-')) {
+    const { data, error } = await supabase.rpc('get_request_payment', { rid }).maybeSingle();
+    if (error) throw new Error(error.message);
+    return (data as {
+      payment_id: string;
+      method: 'upi' | 'card' | 'cash';
+      status: string;
+      tx_ref: string;
+      amount_paise: number;
+      created_at: string;
+      confirmed_at: string | null;
+    } | null);
+  }
+  return null;
+}
+
+export async function rejectRequestRpc(rid: string): Promise<void> {
+  if (isSupabaseConfigured && supabase && !rid.startsWith('FRQ-DEMO-')) {
+    const { error } = await supabase.rpc('reject_request', { rid });
+    if (error) throw new Error(error.message);
+  }
+}
+
+export async function fetchTrustedContactsRpc(): Promise<Array<{ id: string; name: string; phone: string }>> {
+  if (isSupabaseConfigured && supabase) {
+    const { data, error } = await supabase.from('trusted_contacts').select('id, name, phone');
+    if (error) throw new Error(error.message);
+    return Array.isArray(data) ? data : [];
+  }
+  return [];
+}
+
+export async function addTrustedContactRpc(name: string, phone: string): Promise<{ id: string; name: string; phone: string }> {
+  if (isSupabaseConfigured && supabase) {
+    const { data, error } = await supabase
+      .from('trusted_contacts')
+      .insert({ name, phone })
+      .select('id, name, phone')
+      .single();
+    if (error) throw new Error(error.message);
+    return data as { id: string; name: string; phone: string };
+  }
+  return { id: `c-${Date.now()}`, name, phone };
+}
+
+export async function updateTrustedContactRpc(id: string, name: string, phone: string): Promise<void> {
+  if (isSupabaseConfigured && supabase && /^[0-9a-f-]{36}$/i.test(id)) {
+    const { error } = await supabase.from('trusted_contacts').update({ name, phone }).eq('id', id);
+    if (error) throw new Error(error.message);
+  }
+}
+
+export async function deleteTrustedContactRpc(id: string): Promise<void> {
+  if (isSupabaseConfigured && supabase && /^[0-9a-f-]{36}$/i.test(id)) {
+    const { error } = await supabase.from('trusted_contacts').delete().eq('id', id);
+    if (error) throw new Error(error.message);
+  }
+}
+
+export async function fetchSafetyPrefsRpc(): Promise<{ live_share: boolean; auto_notify: boolean; solo_women_mode: boolean } | null> {
+  if (isSupabaseConfigured && supabase) {
+    const { data, error } = await supabase
+      .from('safety_preferences')
+      .select('live_share, auto_notify, solo_women_mode')
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    return data as { live_share: boolean; auto_notify: boolean; solo_women_mode: boolean } | null;
+  }
+  return null;
+}
+
+export async function upsertSafetyPrefsRpc(prefs: {
+  live_share: boolean;
+  auto_notify: boolean;
+  solo_women_mode: boolean;
+}): Promise<void> {
+  if (isSupabaseConfigured && supabase) {
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) throw new Error('Sign in required to save safety preferences.');
+    const { error } = await supabase
+      .from('safety_preferences')
+      .upsert({ owner_id: user.id, ...prefs, updated_at: new Date().toISOString() });
+    if (error) throw new Error(error.message);
+  }
+}
+
+export async function adminListCustomersRpc(): Promise<Array<{ id: string; full_name: string; role: string; phone: string | null; language: string }>> {
+  if (!isSupabaseConfigured || !supabase) return [];
+  const { data, error } = await supabase.rpc('admin_list_customers');
+  if (error) throw new Error(error.message);
+  return Array.isArray(data) ? data : [];
+}
+
+export async function adminListProvidersRpc(): Promise<Array<{ id: string; name: string; verified: boolean; available: boolean; service_radius_m: number; is_demo: boolean }>> {
+  if (!isSupabaseConfigured || !supabase) return [];
+  const { data, error } = await supabase.rpc('admin_list_providers');
+  if (error) throw new Error(error.message);
+  return Array.isArray(data) ? data : [];
+}
+
+export async function adminListRequestsRpc(): Promise<Array<{ id: string; service: string; litres: number | null; status: string; provider_name: string | null; payment_method: string; payment_status: string | null; tx_ref: string | null; quote_amount_paise: number | null; created_at: string }>> {
+  if (!isSupabaseConfigured || !supabase) return [];
+  const { data, error } = await supabase.rpc('admin_list_requests');
+  if (error) throw new Error(error.message);
+  return Array.isArray(data) ? data : [];
+}
+
+export async function adminListComplaintsRpc(): Promise<Array<{ id: string; body: string; resolved: boolean }>> {
+  if (!isSupabaseConfigured || !supabase) return [];
+  const { data, error } = await supabase.rpc('admin_list_complaints');
+  if (error) throw new Error(error.message);
+  return Array.isArray(data) ? data : [];
+}
+
+export async function adminResolveComplaintRpc(cid: string, isResolved = true): Promise<void> {
+  if (isSupabaseConfigured && supabase && /^[0-9a-f-]{36}$/i.test(cid)) {
+    const { error } = await supabase.rpc('admin_resolve_complaint', { cid, is_resolved: isResolved });
+    if (error) throw new Error(error.message);
+  }
+}
+
+export async function adminListAuditLogsRpc(): Promise<Array<{ id: number; actor: string | null; action: string; created_at: string }>> {
+  if (!isSupabaseConfigured || !supabase) return [];
+  const { data, error } = await supabase.rpc('admin_list_audit_logs');
+  if (error) throw new Error(error.message);
+  return Array.isArray(data) ? data : [];
 }
 
 export async function requestAccountDeletionRpc(): Promise<void> {

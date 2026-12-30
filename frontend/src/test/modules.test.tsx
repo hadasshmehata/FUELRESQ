@@ -59,7 +59,7 @@ describe('FUELRESQ Page-by-Page Router & Module Suite', () => {
       target: { value: '+91 90000 11111' },
     });
     fireEvent.click(screen.getByRole('button', { name: /Save Contact/i }));
-    expect(screen.getByText('Kiran Rao')).toBeInTheDocument();
+    expect(await screen.findByText('Kiran Rao')).toBeInTheDocument();
 
     // Navigate to Incidents page and test Hindi + Telugu
     fireEvent.click(screen.getByRole('link', { name: /Incident Report/i }));
@@ -210,14 +210,25 @@ describe('FUELRESQ Page-by-Page Router & Module Suite', () => {
     expect(screen.getByText(/₹576\.45/)).toBeInTheDocument();
   });
 
-  it('12. SAFE SOS does not falsely claim contacts notified and Journey Share uses configured origin URL', async () => {
+  it('12. SAFE SOS does not falsely claim contacts notified and Journey Share defaults OFF until enabled', async () => {
     renderRoute('/safe');
     fireEvent.click(screen.getByRole('button', { name: /TRIGGER SOS/i }));
     fireEvent.click(screen.getByRole('button', { name: /Confirm Simulated SOS/i }));
     expect(await screen.findByText(/SMS\/Push gateway not connected/i)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('link', { name: /Location & Settings/i }));
-    expect(screen.queryByText(/fuelresq\.demo/i)).not.toBeInTheDocument();
-    expect(screen.getByText(/\/safe\/share\//i)).toBeInTheDocument();
+    expect(screen.queryByText(/\/safe\/share\//i)).not.toBeInTheDocument();
+  });
+
+  it('13. Offline draft deduplication prevents duplicate local drafts for identical requests', () => {
+    Object.defineProperty(navigator, 'onLine', { value: false, configurable: true });
+    renderRoute('/fuel');
+    const btn = screen.getByRole('button', { name: /Submit Simulated Fuel Request/i });
+    fireEvent.click(btn);
+    fireEvent.click(btn);
+    const stored = JSON.parse(localStorage.getItem('fr_offline_drafts') || '[]');
+    expect(stored.length).toBe(1);
+    expect(stored[0].idempotencyKey).toBeTruthy();
+    Object.defineProperty(navigator, 'onLine', { value: true, configurable: true });
   });
 });

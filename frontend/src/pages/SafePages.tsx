@@ -1,4 +1,4 @@
-import { createContext, useContext, useState } from 'react';
+import { createContext, useContext, useEffect, useState } from 'react';
 import { NavLink, Outlet } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
@@ -22,7 +22,19 @@ import { FadeSlide } from '../components/ui/MotionPrimitives';
 import { ActionModal } from '../components/modals/ActionModal';
 import { useApp } from '../context/AppContext';
 import { getModuleLang, MODULE_TEXT } from '../i18n/moduleTranslations';
-import { triggerSosRpc, submitComplaintRpc, createJourneyShareRpc, revokeJourneyShareRpc } from '../lib/db';
+import {
+  triggerSosRpc,
+  submitComplaintRpc,
+  createJourneyShareRpc,
+  revokeJourneyShareRpc,
+  fetchTrustedContactsRpc,
+  addTrustedContactRpc,
+  updateTrustedContactRpc,
+  deleteTrustedContactRpc,
+  fetchSafetyPrefsRpc,
+  upsertSafetyPrefsRpc,
+} from '../lib/db';
+import { isSupabaseConfigured } from '../lib/supabase';
 
 interface ContactItem {
   id: string;
@@ -59,17 +71,41 @@ function useSafe() {
 export function SafeLayout() {
   const { lang } = useApp();
   const s = MODULE_TEXT[getModuleLang(lang)].safe;
-  const [contacts, setContacts] = useState<ContactItem[]>([
-    { id: 'c1', name: 'Ananya Sharma (Primary)', phone: '+91 98480 11410' },
-    { id: 'c2', name: 'Rohan Verma', phone: '+91 97012 33822' },
-  ]);
+  const [contacts, setContacts] = useState<ContactItem[]>(
+    isSupabaseConfigured
+      ? []
+      : [
+          { id: 'c1', name: 'Ananya Sharma (Primary)', phone: '+91 98480 11410' },
+          { id: 'c2', name: 'Rohan Verma', phone: '+91 97012 33822' },
+        ]
+  );
   const [sosTriggered, setSosTriggered] = useState(false);
   const [sosTimestamp, setSosTimestamp] = useState<string | null>(null);
-  const [liveShare, setLiveShare] = useState(true);
-  const [journeyShare, setJourneyShare] = useState(true);
+  const [liveShare, setLiveShare] = useState(false);
+  const [journeyShare, setJourneyShare] = useState(false);
   const [autoNotify, setAutoNotify] = useState(true);
   const [soloWomenMode, setSoloWomenMode] = useState(true);
   const [incidents, setIncidents] = useState<{ id: string; text: string; time: string }[]>([]);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured) return;
+    void fetchTrustedContactsRpc()
+      .then((rows) => setContacts(rows))
+      .catch(() => {
+        // retain empty when unauthenticated
+      });
+    void fetchSafetyPrefsRpc()
+      .then((prefs) => {
+        if (prefs) {
+          setLiveShare(prefs.live_share);
+          setAutoNotify(prefs.auto_notify);
+          setSoloWomenMode(prefs.solo_women_mode);
+        }
+      })
+      .catch(() => {
+        // ignore if unauthenticated
+      });
+  }, []);
 
   const links = [
     { to: '/safe', label: 'SOS & Guidance', end: true },
@@ -145,8 +181,8 @@ export function SafeSosPage() {
   const confirmSos = async () => {
     setSosErr('');
     try {
-      let lat = 0;
-      let lng = 0;
+      let lat: number | null = null;
+      let lng: number | null = null;
       let locNote = 'Location unavailable (GPS permission not granted)';
       if (typeof navigator !== 'undefined' && navigator.geolocation) {
         try {
@@ -157,10 +193,10 @@ export function SafeSosPage() {
           lng = Number(pos.coords.longitude.toFixed(5));
           locNote = `GPS ${lat}, ${lng}`;
         } catch {
-          // keep 0,0 and explicit unavailable note
+          // keep null and explicit unavailable note
         }
       }
-      await triggerSosRpc(lat, lng);
+      await triggerSosRpc(lat, lng, locNote);
       setSosLocLabel(locNote);
       setSosTriggered(true);
       setSosTimestamp(new Date().toLocaleTimeString());
@@ -294,7 +330,7 @@ export function SafeContactsPage() {
     setModalOpen(true);
   };
 
-  const saveContact = () => {
+  const saveContact = async () => {
     const n = cName.trim();
     const p = cPhone.trim();
     if (n.length < 1 || n.length > 100) {
@@ -305,12 +341,18 @@ export function SafeContactsPage() {
       setCErr('Phone must be 3–20 characters (FR-05).');
       return;
     }
-    if (editingId) {
-      setContacts((prev) => prev.map((c) => (c.id === editingId ? { ...c, name: n, phone: p } : c)));
-    } else {
-      setContacts((prev) => [...prev, { id: `c-${Date.now()}`, name: n, phone: p }]);
+    try {
+      if (editingId) {
+        await updateTrustedContactRpc(editingId, n, p);
+        setContacts((prev) => prev.map((c) => (c.id === editingId ? { ...c, name: n, phone: p } : c)));
+      } else {
+        const created = await addTrustedContactRpc(n, p);
+        setContacts((prev) => [...prev, created]);
+      }
+      setModalOpen(false);
+    } catch (err) {
+      setCErr(err instanceof Error ? err.message : 'Unable to save contact.');
     }
-    setModalOpen(false);
   };
 
   return (
@@ -350,7 +392,14 @@ export function SafeContactsPage() {
                 </button>
                 <button
                   aria-label={`Delete ${c.name}`}
-                  onClick={() => setContacts((prev) => prev.filter((item) => item.id !== c.id))}
+                  onClick={async () => {
+                    try {
+                      await deleteTrustedContactRpc(c.id);
+                      setContacts((prev) => prev.filter((item) => item.id !== c.id));
+                    } catch {
+                      // preserve contact on DB failure
+                    }
+                  }}
                   className="p-1.5 rounded-lg bg-white/5 hover:bg-rose-500/20 text-slate-400 hover:text-rose-300"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
@@ -448,10 +497,37 @@ export function SafeSharingPage() {
         <h2 className="text-base font-bold text-white">Safety Settings & Consent</h2>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           {[
-            { icon: MapPin, label: s.consentSharing, value: liveShare, toggle: () => setLiveShare(!liveShare) },
+            {
+              icon: MapPin,
+              label: s.consentSharing,
+              value: liveShare,
+              toggle: () => {
+                const next = !liveShare;
+                setLiveShare(next);
+                void upsertSafetyPrefsRpc({ live_share: next, auto_notify: autoNotify, solo_women_mode: soloWomenMode }).catch(() => {});
+              },
+            },
             { icon: Share2, label: s.journeySharing, value: journeyShare, toggle: () => void toggleJourneyShare() },
-            { icon: Bell, label: s.autoNotify, value: autoNotify, toggle: () => setAutoNotify(!autoNotify) },
-            { icon: Lock, label: s.soloWomen, value: soloWomenMode, toggle: () => setSoloWomenMode(!soloWomenMode) },
+            {
+              icon: Bell,
+              label: s.autoNotify,
+              value: autoNotify,
+              toggle: () => {
+                const next = !autoNotify;
+                setAutoNotify(next);
+                void upsertSafetyPrefsRpc({ live_share: liveShare, auto_notify: next, solo_women_mode: soloWomenMode }).catch(() => {});
+              },
+            },
+            {
+              icon: Lock,
+              label: s.soloWomen,
+              value: soloWomenMode,
+              toggle: () => {
+                const next = !soloWomenMode;
+                setSoloWomenMode(next);
+                void upsertSafetyPrefsRpc({ live_share: liveShare, auto_notify: autoNotify, solo_women_mode: next }).catch(() => {});
+              },
+            },
           ].map((row) => {
             const Icon = row.icon;
             return (

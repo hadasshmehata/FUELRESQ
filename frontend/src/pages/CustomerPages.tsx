@@ -40,6 +40,8 @@ import {
   requestAccountDeletionRpc,
   fetchRequestStateRpc,
   submitRequestReviewRpc,
+  fetchCustomerMyRequestsRpc,
+  getRequestPaymentRpc,
   DiscoveredProvider,
 } from '../lib/db';
 import { calculateSimulatedQuote, isQuoteExpired } from '../lib/pricing';
@@ -754,7 +756,7 @@ export function RoadsidePage() {
 const STATUS_STEPS = ['submitted', 'accepted', 'en_route', 'arrived', 'completed'] as const;
 
 export function TrackPage() {
-  const { t, submittedRequest } = useApp();
+  const { t, submittedRequest, setSubmittedRequest } = useApp();
   const isDemoReq = !submittedRequest || submittedRequest.id.startsWith('FRQ-DEMO-') || submittedRequest.mode !== 'supabase';
   const [statusIdx, setStatusIdx] = useState(0);
   const [cancelled, setCancelled] = useState(false);
@@ -766,9 +768,72 @@ export function TrackPage() {
   const [paidTx, setPaidTx] = useState<string | null>(null);
   const [paidStatus, setPaidStatus] = useState<string | null>(null);
   const [submittedReview, setSubmittedReview] = useState<string | null>(null);
+  const [myRequests, setMyRequests] = useState<Array<{ id: string; label: string; status: string }>>([]);
   const [liveQuoteInr, setLiveQuoteInr] = useState<number>(
     submittedRequest?.quoteAmountInr ?? calculateSimulatedQuote('petrol', 5).totalInr
   );
+
+  // Restore authenticated customer's active & historical requests from Supabase on reload
+  useEffect(() => {
+    if (!isSupabaseConfigured) return;
+    let active = true;
+    void fetchCustomerMyRequestsRpc()
+      .then((rows) => {
+        if (!active || rows.length === 0) return;
+        setMyRequests(
+          rows.map((r) => ({
+            id: r.id,
+            label: `${r.service.toUpperCase()}${r.litres ? ` · ${r.litres} L` : ''} (${r.status})`,
+            status: r.status,
+          }))
+        );
+        const target = submittedRequest && !submittedRequest.id.startsWith('FRQ-DEMO-')
+          ? rows.find((r) => r.id === submittedRequest.id) || rows[0]
+          : rows[0];
+        if (!submittedRequest || submittedRequest.id.startsWith('FRQ-DEMO-')) {
+          setSubmittedRequest({
+            id: target.id,
+            service: `${target.service.toUpperCase()}${target.litres ? ` · ${target.litres} L` : ''}`,
+            provider: target.provider_name || 'DEMO Provider',
+            vehicle: target.vehicle_registration || 'Unassigned',
+            vehicleId: target.vehicle_id || undefined,
+            eta: 'Restored from DB',
+            paymentMethod: (target.payment_method as 'upi' | 'card' | 'cash') || 'upi',
+            quoteAmountInr: target.quote_amount_paise ? target.quote_amount_paise / 100 : undefined,
+            quoteAmountPaise: target.quote_amount_paise || undefined,
+            mode: 'supabase',
+            status: target.status,
+            lat: target.lat,
+            lng: target.lng,
+          });
+        }
+        if (target.tx_ref && target.payment_status) {
+          setPaidTx(target.tx_ref);
+          setPaidStatus(target.payment_status);
+        }
+      })
+      .catch(() => {
+        // retain current state if unauthenticated
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!submittedRequest || isDemoReq) return;
+    void getRequestPaymentRpc(submittedRequest.id)
+      .then((pay) => {
+        if (pay) {
+          setPaidTx(pay.tx_ref);
+          setPaidStatus(pay.status);
+          setLiveQuoteInr(pay.amount_paise / 100);
+        }
+      })
+      .catch(() => {
+        // ignore if no payment yet
+      });
+  }, [submittedRequest?.id, isDemoReq]);
 
   useEffect(() => {
     if (submittedRequest?.quoteAmountInr) {
@@ -831,6 +896,34 @@ export function TrackPage() {
             </div>
             <DemoBadge label={isDemoReq ? 'SIMULATED GPS' : 'LIVE REQUEST'} />
           </div>
+
+          {myRequests.length > 1 && (
+            <select
+              aria-label="Select request to track"
+              value={submittedRequest?.id || ''}
+              onChange={(e) => {
+                const chosen = myRequests.find((m) => m.id === e.target.value);
+                if (chosen) {
+                  setSubmittedRequest({
+                    id: chosen.id,
+                    service: chosen.label,
+                    provider: submittedRequest?.provider || 'DEMO Provider',
+                    vehicle: submittedRequest?.vehicle || 'Vehicle',
+                    eta: 'Restored',
+                    mode: 'supabase',
+                    status: chosen.status,
+                  });
+                }
+              }}
+              className="w-full px-3 py-2 rounded-xl bg-[#0C1530] border border-white/10 text-xs text-white"
+            >
+              {myRequests.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.id.slice(0, 8)} · {m.label}
+                </option>
+              ))}
+            </select>
+          )}
 
           <LeafletMap
             lat={submittedRequest?.lat ?? 17.38}
