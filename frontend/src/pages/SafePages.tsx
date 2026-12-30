@@ -22,6 +22,7 @@ import { FadeSlide } from '../components/ui/MotionPrimitives';
 import { ActionModal } from '../components/modals/ActionModal';
 import { useApp } from '../context/AppContext';
 import { getModuleLang, MODULE_TEXT } from '../i18n/moduleTranslations';
+import { triggerSosRpc, submitComplaintRpc } from '../lib/db';
 
 interface ContactItem {
   id: string;
@@ -140,6 +141,7 @@ export function SafeSosPage() {
   const [sosConfirmOpen, setSosConfirmOpen] = useState(false);
 
   const confirmSos = () => {
+    void triggerSosRpc(17.385, 78.4867);
     setSosTriggered(true);
     setSosTimestamp(new Date().toLocaleTimeString());
     setSosConfirmOpen(false);
@@ -456,6 +458,7 @@ export function SafeIncidentsPage() {
       return;
     }
     setIncidentErr('');
+    void submitComplaintRpc(trimmed);
     setIncidents((prev) => [
       { id: `INC-${Date.now().toString().slice(-4)}`, text: trimmed, time: 'Just now' },
       ...prev,

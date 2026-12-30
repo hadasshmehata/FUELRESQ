@@ -8,14 +8,35 @@
 - **`frontend/`** — React + Vite + TypeScript + Tailwind CSS + Framer Motion + Leaflet/OpenStreetMap + React Router page-by-page application (`/` homepage, `/login`, `/fuel`, `/roadside`, `/track`, `/profile`, `/safe/*`, `/supplier/*`, `/partner/*`, `/admin/*`).
 
 ## Database Setup (`supabase/`)
+### Fresh Install
 1. Create a **new, separate** Supabase project (Mumbai region).
-2. SQL Editor: run `0001_init.sql`, `0002_hardening.sql`, `0003_audit.sql`, `0004_audit_fixes.sql`, and `0005_app_integration.sql` in order. (On an existing DB, run `supabase/preflight.sql` first.)
-3. Authentication > Users > Add demo users (`customer@`, `bunk@`, `delivery@`, `mechanic@`, `admin@demo.test`), then run `supabase/seed.sql`.
-4. **Local Docker Test Suite:**
-   ```sh
-   sh supabase/tests/run.sh
-   ```
-   *(Never run `supabase/tests/` against a live Supabase project.)*
+2. SQL Editor: run `0001_init.sql`, `0002_hardening.sql`, `0003_audit.sql`, `0004_audit_fixes.sql`, and `0005_app_integration.sql` in order, each once.
+3. Authentication > Users > Add demo users (`customer@`, `bunk@`, `delivery@`, `mechanic@`, `admin@demo.test`) with strong, different passwords. Never commit passwords.
+4. SQL Editor: run `supabase/seed.sql`. Verify `select * from nearby_providers_geo(17.385, 78.4867, 'petrol');` returns **DEMO Fuel Point (not real)**.
+
+### Upgrade Existing Database
+1. Back up the database.
+2. Run `supabase/preflight.sql` (must report `0` for non-demo providers, missing owners, and FR-05 text violations).
+3. Run only the migrations not yet applied (`0002_hardening.sql` → `0003_audit.sql` → `0004_audit_fixes.sql` → `0005_app_integration.sql`).
+
+### Database RPC Workflow (`supabase.rpc`)
+| Step | Function | Who |
+|---|---|---|
+| Discover | `nearby_providers_geo` | customer |
+| Create | insert into `requests` with `provider_id` | customer |
+| Route | `route_request` | customer, or admin |
+| Availability | `set_availability` | bunk worker or mechanic |
+| Release stuck | `admin_release` | admin |
+| Accept / Assign | `accept_request`, `assign_request` | provider manager (admin can assign) |
+| Progress / Cancel | `update_request_status`, `cancel_request` | assigned worker / customer |
+| History (non-PII) | `provider_request_history` | provider staff |
+| Roles / Verify | `admin_set_role`, `admin_set_verified` | admin |
+
+### Local Docker Test Suite
+```sh
+sh supabase/tests/run.sh
+```
+`run.sh` creates and drops local `fr_fresh` and `fr_upgrade` databases and refuses to run if `PGHOST` is non-local. Never run `supabase/tests/` against a live Supabase project.
 
 ## Keys & Security
 - Frontend uses **only** `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (see `frontend/.env.example`). Never expose `SUPABASE_SERVICE_ROLE_KEY` or `GEMINI_API_KEY` in frontend code or Git.

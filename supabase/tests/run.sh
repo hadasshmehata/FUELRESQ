@@ -1,6 +1,10 @@
 #!/bin/sh
 # Usage (local PostgreSQL + PostGIS, as a superuser): sh supabase/tests/run.sh
 set -e
+case "${PGHOST:-localhost}" in
+  localhost|127.0.0.1|::1) ;;
+  *) echo "Refusing to run destructive tests against non-local PGHOST=$PGHOST" >&2; exit 1 ;;
+esac
 for db in fr_fresh fr_upgrade; do dropdb --if-exists $db; createdb $db; done
 P="psql -q -v ON_ERROR_STOP=1"
 echo "== fresh install =="

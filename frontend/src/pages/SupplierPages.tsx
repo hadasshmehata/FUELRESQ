@@ -7,6 +7,7 @@ import { GlassCard, DemoBadge } from '../components/ui/GlassCard';
 import { AnimatedNumber, FadeSlide } from '../components/ui/MotionPrimitives';
 import { useApp } from '../context/AppContext';
 import { getModuleLang, MODULE_TEXT } from '../i18n/moduleTranslations';
+import { setAvailabilityRpc, acceptRequestRpc } from '../lib/db';
 
 interface IncomingReq {
   id: string;
@@ -74,7 +75,11 @@ export function SupplierLayout() {
           </div>
           <div className="flex items-center gap-2">
             <button
-              onClick={() => setAvailable(!available)}
+              onClick={() => {
+                const next = !available;
+                setAvailable(next);
+                void setAvailabilityRpc(next);
+              }}
               className={`px-3 py-1 rounded-lg text-xs font-semibold border flex items-center gap-1.5 ${
                 available
                   ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200'
@@ -123,8 +128,10 @@ export function SupplierQueuePage() {
   const { requests, setRequests, stationName } = useSupplier();
   const activeQueue = requests.filter((r) => r.status === 'submitted' || r.status === 'accepted');
 
-  const updateReq = (id: string, status: IncomingReq['status']) =>
+  const updateReq = (id: string, status: IncomingReq['status']) => {
+    if (status === 'accepted') void acceptRequestRpc(id);
     setRequests((prev) => prev.map((r) => (r.id === id ? { ...r, status } : r)));
+  };
 
   const updateAssignee = (id: string, assignee: string) =>
     setRequests((prev) => prev.map((r) => (r.id === id ? { ...r, assignee } : r)));

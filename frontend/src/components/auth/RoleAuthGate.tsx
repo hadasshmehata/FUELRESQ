@@ -129,6 +129,16 @@ export function RoleAuthGate({
           setError(t.unauthorized);
           return;
         }
+      } else {
+        const demoAllowlist: Record<PortalRole, string[]> = {
+          supplier: ['bunk@demo.test'],
+          partner: ['delivery@demo.test', 'mechanic@demo.test'],
+          admin: ['admin@demo.test'],
+        };
+        if (!demoAllowlist[portalRole].includes(cleanEmail)) {
+          setError(t.unauthorized);
+          return;
+        }
       }
 
       onLogin({

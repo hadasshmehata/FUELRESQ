@@ -7,6 +7,7 @@ import { GlassCard, DemoBadge } from '../components/ui/GlassCard';
 import { AnimatedNumber, FadeSlide } from '../components/ui/MotionPrimitives';
 import { useApp } from '../context/AppContext';
 import { getModuleLang, MODULE_TEXT } from '../i18n/moduleTranslations';
+import { updateRequestStatusRpc } from '../lib/db';
 
 const PARTNER_STATES = ['accepted', 'en_route', 'arrived', 'completed'] as const;
 
@@ -121,6 +122,10 @@ export function PartnerJobsPage() {
   const advanceStatus = () => {
     const next = Math.min(PARTNER_STATES.length - 1, step + 1);
     setStep(next);
+    const nextStatus = PARTNER_STATES[next];
+    if (nextStatus === 'en_route' || nextStatus === 'arrived' || nextStatus === 'completed') {
+      void updateRequestStatusRpc('FRQ-DEMO-8421', nextStatus);
+    }
     if (next === PARTNER_STATES.length - 1) {
       setHistory((prev) =>
         prev.some((h) => h.id === 'FRQ-DEMO-8421')

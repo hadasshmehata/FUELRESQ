@@ -103,8 +103,15 @@ describe('FUELRESQ Page-by-Page Router & Module Suite', () => {
     expect(screen.getByText(/FRQ-DEMO-8421/i)).toBeInTheDocument();
   });
 
-  it('5. Admin direct URL redirects to /admin/login, then nested pages & audit logs work', async () => {
+  it('5. Admin direct URL redirects to /admin/login, blocks non-admin emails, then nested pages & audit logs work', async () => {
     renderRoute('/admin/audit');
+    fireEvent.change(screen.getByPlaceholderText(/admin@demo.test/i), {
+      target: { value: 'random@attacker.com' },
+    });
+    fireEvent.change(screen.getByPlaceholderText(/••••••/i), { target: { value: 'secret12' } });
+    fireEvent.click(screen.getByRole('button', { name: /Sign In/i }));
+    expect(screen.getByText(/Access Denied/i)).toBeInTheDocument();
+
     fireEvent.click(screen.getByRole('button', { name: /Use DEMO Credentials/i }));
     fireEvent.click(screen.getByRole('button', { name: /Sign In/i }));
     await waitFor(() => expect(screen.getByPlaceholderText(/Filter audit logs/i)).toBeInTheDocument());

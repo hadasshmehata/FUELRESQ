@@ -10,6 +10,17 @@ export interface DiscoveredProvider {
   isDemo: boolean;
 }
 
+function haversineMeters(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const r = 6371000;
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const dp = toRad(lat2 - lat1);
+  const dl = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dp / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dl / 2) ** 2;
+  return 2 * r * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
 export async function fetchNearbyProviders(
   lat: number,
   lng: number,
@@ -34,14 +45,23 @@ export async function fetchNearbyProviders(
     }
   }
 
-  return DEMO_PROVIDERS.filter((p: DemoProvider) => p.services.includes(service)).map((p) => ({
-    id: p.id,
-    name: p.name,
-    distanceM: Math.round(p.distanceKm * 1000),
-    lat: 17.385,
-    lng: 78.4867,
-    isDemo: p.isDemo,
-  }));
+  return DEMO_PROVIDERS.filter((p: DemoProvider) => p.services.includes(service))
+    .map((p, idx) => {
+      const pLat = idx === 0 ? 17.385 : 17.39;
+      const pLng = idx === 0 ? 78.4867 : 78.49;
+      const dist = haversineMeters(lat, lng, pLat, pLng);
+      return {
+        id: p.id,
+        name: p.name,
+        distanceM: Math.round(dist),
+        lat: pLat,
+        lng: pLng,
+        isDemo: p.isDemo,
+        radiusM: p.radiusKm * 1000,
+      };
+    })
+    .filter((p) => p.distanceM <= p.radiusM)
+    .map(({ radiusM: _r, ...rest }) => rest);
 }
 
 export async function submitServiceRequest(params: {
@@ -144,6 +164,22 @@ export async function adminSetVerifiedRpc(provider: string, ok: boolean): Promis
 export async function adminReleaseRpc(rid: string): Promise<void> {
   if (isSupabaseConfigured && supabase && !rid.startsWith('FRQ-DEMO-')) {
     const { error } = await supabase.rpc('admin_release', { rid });
+    if (error) throw new Error(error.message);
+  }
+}
+
+export async function triggerSosRpc(lat: number, lng: number): Promise<void> {
+  if (isSupabaseConfigured && supabase) {
+    const { error } = await supabase.from('sos_alerts').insert({
+      location: `POINT(${lng} ${lat})`,
+    });
+    if (error) throw new Error(error.message);
+  }
+}
+
+export async function submitComplaintRpc(body: string): Promise<void> {
+  if (isSupabaseConfigured && supabase) {
+    const { error } = await supabase.from('complaints').insert({ body });
     if (error) throw new Error(error.message);
   }
 }

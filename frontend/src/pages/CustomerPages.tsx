@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import { PageShell } from '../components/layout/PageShell';
 import { DemoBadge, GlassCard, RadioOptionCard } from '../components/ui/GlassCard';
-import { FadeSlide, FR_EASE, SplitMetric } from '../components/ui/MotionPrimitives';
+import { FadeSlide, SplitMetric } from '../components/ui/MotionPrimitives';
 import { DEMO_PROVIDERS, SUPPORTED_LANGUAGES } from '../data/demoData';
 import { LangCode } from '../i18n/translations';
 import { useApp } from '../context/AppContext';
@@ -28,7 +28,13 @@ import { ActionModal } from '../components/modals/ActionModal';
 import { ChatDrawer } from '../components/modals/ChatDrawer';
 import { ReviewModal } from '../components/modals/ReviewModal';
 import { LeafletMap } from '../components/map/LeafletMap';
-import { submitServiceRequest, cancelServiceRequest, updateProfileRpc } from '../lib/db';
+import {
+  submitServiceRequest,
+  cancelServiceRequest,
+  updateProfileRpc,
+  fetchNearbyProviders,
+  DiscoveredProvider,
+} from '../lib/db';
 import { saveOfflineDraft, getOfflineDrafts, clearOfflineDraft } from '../lib/offlineQueue';
 import { useNetworkStatus } from '../hooks/useNetworkStatus';
 
@@ -43,7 +49,19 @@ export function FuelAssistPage() {
   const [scheduleErr, setScheduleErr] = useState('');
   const [offlineSavedMsg, setOfflineSavedMsg] = useState('');
   const [coords, setCoords] = useState({ lat: 17.38, lng: 78.48 });
+  const [nearby, setNearby] = useState<DiscoveredProvider[]>([]);
 
+  useEffect(() => {
+    let active = true;
+    void fetchNearbyProviders(coords.lat, coords.lng, fuelType).then((list) => {
+      if (active) setNearby(list);
+    });
+    return () => {
+      active = false;
+    };
+  }, [coords.lat, coords.lng, fuelType]);
+
+  const matchedProvider = nearby[0] || null;
   const activeVehicleObj = vehicles.find((v) => v.id === selectedVehicle) || vehicles[0];
   const estimatedAmount = fuelType === 'petrol' ? litres * 105 : litres * 94;
 
@@ -67,18 +85,23 @@ export function FuelAssistPage() {
       return;
     }
 
+    if (!matchedProvider) {
+      setScheduleErr('No verified DEMO provider within 10 km radius.');
+      return;
+    }
+
     const res = await submitServiceRequest({
       service: fuelType,
       litres,
       lat: coords.lat,
       lng: coords.lng,
-      providerId: DEMO_PROVIDERS[0].id,
+      providerId: matchedProvider.id,
       scheduledFor: scheduled ? scheduledAt : undefined,
     });
     const reqObj = {
       id: res.id,
       service: `${fuelType.toUpperCase()} · ${litres} L`,
-      provider: DEMO_PROVIDERS[0].name,
+      provider: matchedProvider.name,
       vehicle: activeVehicleObj?.label || 'Unassigned',
       eta: DEMO_PROVIDERS[0].etaMin,
     };
@@ -222,14 +245,26 @@ export function FuelAssistPage() {
               Matched Provider (within 10 km)
             </p>
             <div className="mt-3">
-              <RadioOptionCard
-                selected
-                onSelect={() => {}}
-                icon={<Fuel className="w-5 h-5" />}
-                title={DEMO_PROVIDERS[0].name}
-                subtitle={`${DEMO_PROVIDERS[0].distanceKm} km · ETA ${DEMO_PROVIDERS[0].etaMin}`}
-                badge="DEMO"
-              />
+              {matchedProvider ? (
+                <RadioOptionCard
+                  selected
+                  onSelect={() => {}}
+                  icon={<Fuel className="w-5 h-5" />}
+                  title={matchedProvider.name}
+                  subtitle={`${(matchedProvider.distanceM / 1000).toFixed(1)} km · ETA ${DEMO_PROVIDERS[0].etaMin}`}
+                  badge="DEMO"
+                />
+              ) : (
+                <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-400/30 text-xs text-amber-200 space-y-2">
+                  <p>No verified DEMO fuel provider within 10 km of your selected pin.</p>
+                  <button
+                    onClick={() => navigate('/roadside')}
+                    className="text-cyan-300 underline font-semibold"
+                  >
+                    Try Roadside Assistance or Dial 112
+                  </button>
+                </div>
+              )}
             </div>
           </div>
 
@@ -442,21 +477,12 @@ export function TrackPage() {
   const [chatOpen, setChatOpen] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [submittedReview, setSubmittedReview] = useState<string | null>(null);
-  const [progressPct, setProgressPct] = useState(34);
-
-  useEffect(() => {
-    if (cancelled) return;
-    const timer = setInterval(() => {
-      setProgressPct((prev) => (prev >= 94 ? 22 : prev + 3));
-    }, 1200);
-    return () => clearInterval(timer);
-  }, [cancelled]);
 
   return (
     <PageShell crumbs={[{ label: 'Home', to: '/' }, { label: t.tabTrack }]}>
       <FadeSlide className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <GlassCard className="lg:col-span-7 p-6">
-          <div className="flex items-center justify-between mb-4">
+        <GlassCard className="lg:col-span-7 p-6 space-y-4">
+          <div className="flex items-center justify-between">
             <div>
               <h1 className="text-lg font-bold text-white">{t.liveTrackTitle}</h1>
               <p className="text-xs text-slate-400">
@@ -468,50 +494,17 @@ export function TrackPage() {
             <DemoBadge label="SIMULATED GPS" />
           </div>
 
-          <div className="relative h-64 rounded-2xl bg-[#050A19] border border-white/10 overflow-hidden">
-            <svg className="w-full h-full" viewBox="0 0 600 260" fill="none">
-              <g stroke="rgba(148,163,184,0.08)" strokeWidth="1">
-                {[60, 120, 180, 240, 300, 360, 420, 480, 540].map((x) => (
-                  <line key={x} x1={x} y1="0" x2={x} y2="260" />
-                ))}
-                {[50, 100, 150, 200].map((y) => (
-                  <line key={y} x1="0" y1={y} x2="600" y2={y} />
-                ))}
-              </g>
-              <path
-                d="M 90 195 C 190 195, 220 95, 320 110 C 410 125, 450 65, 515 70"
-                stroke="rgba(37,99,235,0.35)"
-                strokeWidth="6"
-                strokeLinecap="round"
-              />
-              <motion.path
-                d="M 90 195 C 190 195, 220 95, 320 110 C 410 125, 450 65, 515 70"
-                stroke="#22D3EE"
-                strokeWidth="3"
-                strokeDasharray="8 8"
-                strokeLinecap="round"
-                animate={{ strokeDashoffset: [0, -32] }}
-                transition={{ duration: 1.8, repeat: Infinity, ease: 'linear' }}
-              />
-              <circle cx="515" cy="70" r="18" fill="rgba(34,211,238,0.16)" />
-              <circle cx="515" cy="70" r="7" fill="#22D3EE" />
-            </svg>
+          <LeafletMap
+            lat={17.38}
+            lng={78.48}
+            providerLat={17.385}
+            providerLng={78.4867}
+            heightClass="h-56"
+          />
 
-            {!cancelled && (
-              <motion.div
-                animate={{
-                  left: `${14 + progressPct * 0.68}%`,
-                  top: `${72 - progressPct * 0.48}%`,
-                }}
-                transition={{ duration: 0.9, ease: FR_EASE }}
-                className="absolute -translate-x-1/2 -translate-y-1/2 flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-electric-500 text-white text-[11px] font-semibold shadow-glow-blue border border-cyan-300/60"
-              >
-                <Navigation className="w-3 h-3" />
-                Partner
-              </motion.div>
-            )}
-
-            <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[#070D1F]/90 border border-white/10 backdrop-blur-md">
+          <div className="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-white/[0.03] border border-white/10">
+            <div className="flex items-center gap-2.5">
+              <Navigation className="w-4 h-4 text-cyan-300" />
               <div>
                 <p className="text-[11px] text-slate-400">
                   {cancelled ? 'Request Cancelled' : 'Estimated Arrival (with uncertainty)'}
@@ -520,14 +513,14 @@ export function TrackPage() {
                   {cancelled ? 'No active dispatch' : '11–16 min · ~1.1 km away'}
                 </p>
               </div>
-              <button
-                onClick={() => setChatOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-electric-500/20 hover:bg-electric-500/35 border border-cyan-400/40 text-xs font-semibold text-cyan-200"
-              >
-                <MessageSquare className="w-3.5 h-3.5" />
-                {t.inAppChat}
-              </button>
             </div>
+            <button
+              onClick={() => setChatOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-electric-500/20 hover:bg-electric-500/35 border border-cyan-400/40 text-xs font-semibold text-cyan-200"
+            >
+              <MessageSquare className="w-3.5 h-3.5" />
+              {t.inAppChat}
+            </button>
           </div>
         </GlassCard>
 
@@ -613,7 +606,8 @@ export function TrackPage() {
 }
 
 export function ProfilePage() {
-  const { t, lang, setLang, vehicles, setVehicles, selectedVehicle, setSelectedVehicle, serviceHistory } = useApp();
+  const online = useNetworkStatus();
+  const { t, lang, setLang, vehicles, setVehicles, selectedVehicle, setSelectedVehicle, serviceHistory, addServiceHistory } = useApp();
   const [drafts, setDrafts] = useState(() => getOfflineDrafts());
   const [profileName, setProfileName] = useState(() => localStorage.getItem('fr_name') || 'Aarav Rao');
   const [profilePhone, setProfilePhone] = useState(() => localStorage.getItem('fr_phone') || '+91 98480 12345');
@@ -754,17 +748,46 @@ export function ProfilePage() {
             <div className="pt-4 border-t border-white/10 space-y-2.5">
               <h3 className="text-sm font-bold text-amber-300">Saved Offline Drafts (Not Dispatched)</h3>
               {drafts.map((d) => (
-                <div key={d.id} className="p-3 rounded-xl bg-amber-500/10 border border-amber-400/25 flex items-center justify-between text-xs">
+                <div key={d.id} className="p-3 rounded-xl bg-amber-500/10 border border-amber-400/25 flex items-center justify-between gap-2 text-xs">
                   <span className="text-amber-100">{d.service.toUpperCase()} · {d.status}</span>
-                  <button
-                    onClick={() => {
-                      clearOfflineDraft(d.id);
-                      setDrafts(getOfflineDrafts());
-                    }}
-                    className="text-rose-300 hover:underline"
-                  >
-                    Discard
-                  </button>
+                  <div className="flex items-center gap-2">
+                    {online && (
+                      <button
+                        onClick={async () => {
+                          const res = await submitServiceRequest({
+                            service: d.service as 'petrol' | 'diesel' | 'breakdown' | 'tyre' | 'battery' | 'towing',
+                            litres: d.litres,
+                            lat: d.lat,
+                            lng: d.lng,
+                            providerId: DEMO_PROVIDERS[0].id,
+                            notes: d.notes,
+                            scheduledFor: d.scheduledFor,
+                          });
+                          addServiceHistory({
+                            id: res.id,
+                            service: d.service.toUpperCase(),
+                            provider: DEMO_PROVIDERS[0].name,
+                            vehicle: vehicles[0]?.label || 'Vehicle',
+                            eta: 'Synced',
+                          });
+                          clearOfflineDraft(d.id);
+                          setDrafts(getOfflineDrafts());
+                        }}
+                        className="text-cyan-300 hover:underline font-semibold"
+                      >
+                        Sync Now
+                      </button>
+                    )}
+                    <button
+                      onClick={() => {
+                        clearOfflineDraft(d.id);
+                        setDrafts(getOfflineDrafts());
+                      }}
+                      className="text-rose-300 hover:underline"
+                    >
+                      Discard
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>

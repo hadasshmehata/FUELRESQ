@@ -8,6 +8,7 @@ import { AnimatedNumber, FadeSlide, FR_EASE } from '../components/ui/MotionPrimi
 import { ADMIN_DEMAND_SERIES } from '../data/demoData';
 import { useApp } from '../context/AppContext';
 import { getModuleLang, MODULE_TEXT } from '../i18n/moduleTranslations';
+import { adminSetVerifiedRpc, adminReleaseRpc } from '../lib/db';
 
 interface AdminCtxVal {
   customers: { id: string; email: string; name: string; role: string }[];
@@ -306,6 +307,7 @@ export function AdminSuppliersPage() {
                   prev.map((x) => {
                     if (x.id !== s.id) return x;
                     const next = !x.verified;
+                    void adminSetVerifiedRpc(s.id, next);
                     appendAudit(`verify ${s.id} ${next}`);
                     return { ...x, verified: next };
                   })
@@ -396,6 +398,7 @@ export function AdminRequestsPage() {
             </div>
             <button
               onClick={() => {
+                void adminReleaseRpc(r.id);
                 setRequests((prev) =>
                   prev.map((x) => (x.id === r.id ? { ...x, status: 'submitted', provider: 'Unassigned' } : x))
                 );
