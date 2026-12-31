@@ -10,7 +10,7 @@
 ## Database Setup (`supabase/`)
 ### Fresh Install
 1. Create a **new, separate** Supabase project (Mumbai region).
-2. SQL Editor: run `0001_init.sql`, `0002_hardening.sql`, `0003_audit.sql`, `0004_audit_fixes.sql`, `0005_app_integration.sql`, `0006_full_lifecycle.sql`, `0007_cod_and_hardening.sql`, `0008_second_audit_fixes.sql`, `0009_third_audit_full_persistence.sql`, and `0010_fourth_audit_security_and_rpcs.sql` in order, each once.
+2. SQL Editor: run `0001_init.sql`, `0002_hardening.sql`, `0003_audit.sql`, `0004_audit_fixes.sql`, `0005_app_integration.sql`, `0006_full_lifecycle.sql`, `0007_cod_and_hardening.sql`, `0008_second_audit_fixes.sql`, `0009_third_audit_full_persistence.sql`, `0010_fourth_audit_security_and_rpcs.sql`, and `0011_server_quote.sql` in order, each once. Not sure which you have? Run `supabase/diagnose.sql`, then only the MISSING ones.
 3. Authentication > Users > Add demo users (`customer@`, `bunk@`, `delivery@`, `mechanic@`, `admin@demo.test`) with strong, different passwords. Never commit passwords.
 4. SQL Editor: run `supabase/seed.sql`. Verify `select * from nearby_providers_geo(17.385, 78.4867, 'petrol');` returns **DEMO Fuel Point (not real)**.
 

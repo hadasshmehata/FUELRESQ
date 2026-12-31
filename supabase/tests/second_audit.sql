@@ -60,10 +60,10 @@ begin
   returning id into rid;
 
   select * into pay from create_simulated_payment(rid, 'card', false);
-  if pay.amount_paise <> 61200 then
+  if pay.amount_paise <> 52145 then
     raise exception 'FAIL payment amount mismatch: %', pay.amount_paise;
   end if;
-  raise notice 'PASS 0008 payment matches stored quote_amount_paise (61200)';
+  raise notice 'PASS 0008 payment matches server price (52145), not the browser value 61200';
 
   -- 4. Public journey share returns non-PII active state
   declare

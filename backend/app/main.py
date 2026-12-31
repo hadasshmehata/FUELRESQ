@@ -183,12 +183,14 @@ async def ai_support(req: SupportRequest):
         )
         url = (
             "https://generativelanguage.googleapis.com/v1beta/models/"
-            f"gemini-2.0-flash:generateContent?key={api_key}"
+            f"{os.getenv('GEMINI_MODEL', 'gemini-3.8-flash')}:generateContent"
         )
         try:
             async with httpx.AsyncClient(timeout=10.0) as client:
                 resp = await client.post(
-                    url, json={"contents": [{"parts": [{"text": prompt}]}]}
+                    url,
+                    headers={"x-goog-api-key": api_key},
+                    json={"contents": [{"parts": [{"text": prompt}]}]},
                 )
                 if resp.status_code == 200:
                     data = resp.json()
