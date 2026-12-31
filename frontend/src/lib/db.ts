@@ -34,6 +34,10 @@ export async function fetchNearbyProviders(
       radius_m: 10000,
     });
     if (error) {
+      if (error.code === 'PGRST202') {
+        console.error(error);
+        throw new Error('Provider search is not set up yet. In an emergency, call 112.');
+      }
       throw new Error(`Provider lookup failed: ${error.message}`);
     }
     return (Array.isArray(data) ? data : []).map((row) => ({
